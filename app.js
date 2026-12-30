@@ -680,7 +680,7 @@ function taskPage(main){
 }
 
 const festivalCategories=[["operation","운영정보"],["timetable","타임테이블"],["map","전체맵"],["program","진행 프로그램"],["manual","매뉴얼"]];
-const canManageReference=()=>isAdmin()||["chair","vice"].includes(me?.job_title);
+const canManageReference=()=>isAdmin()||["chair","vice","team_lead","part_lead"].includes(me?.job_title);
 const festivalCategoryName=id=>festivalCategories.find(x=>x[0]===id)?.[1]||"축제 정보";
 let festivalCategory="operation",orgTab="chart";
 async function festivalInfoPage(main){
