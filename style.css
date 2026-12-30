@@ -752,3 +752,19 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 }
 .dashboard-info{display:grid;gap:10px}
 .dashboard-info>.btn{justify-self:start}
+
+.dashboard-shortcuts{margin-bottom:clamp(28px,4vw,52px)}
+.org-person{min-width:0}
+.org-person .org-person-info{display:grid;gap:2px;flex:1;min-width:0}
+.org-name-line{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
+.org-name-line strong{flex:none}
+.org-status{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#38694a;background:#e1f0e3;border-radius:999px;padding:2px 7px;font-size:.75rem;line-height:1.4}
+.org-status-edit{flex:none}
+@media(max-width:760px){
+ .dashboard-shortcuts{margin-bottom:26px}
+ .org-person{gap:6px;padding:7px}
+ .org-person .avatar{width:28px;height:28px;font-size:.8rem;flex:none}
+ .org-name-line{gap:4px}
+ .org-status{font-size:.69rem;padding:2px 5px}
+ .org-status-edit{font-size:.7rem;padding:4px 7px}
+}
