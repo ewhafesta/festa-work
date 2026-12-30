@@ -452,7 +452,10 @@ async function loadTeamStatuses(node){
  const units=teams.filter(t=>["chair","vice"].includes(t.id)||["team","parent","part"].includes(t.unit_type||"team"));
  node.replaceChildren(heading,el("div",{class:"team-status-grid"},...units.map(t=>{
   const status=(data||[]).find(r=>r.team_id===t.id);
-  return el("article",{class:"team-status-card"},el("strong",{},team(t.id)),el("p",{class:"team-bubble"},status?.message||"아직 상태메시지가 없어요."),
+  const message=status?.message?.trim()||"상태메시지 없음";
+  return el("article",{class:"team-status-card"},
+   el("div",{class:"team-status-line"},el("strong",{},team(t.id)),
+    el("span",{class:"team-status-text",title:message},message)),
    canSetTeamStatus(t.id)?btn("메시지 수정",()=>teamStatusForm(t,status),"btn small"):null);
  })));
 }
