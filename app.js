@@ -51,7 +51,7 @@ let calendarScope=readCalendarScope();
 const priorities = {low:"낮음",normal:"보통",high:"높음"};
 const nav = [["home","⌂","대시보드"],["calendar","▦","캘린더"],["task","✓","팀별 업무"],["request","⇄","협업 요청"],["meeting","◷","회의 일정"],["room","▣","위원회실 예약"],["accounts","♙","위원 관리"]];
 let me=null, teams=[], members=[], records=[], page=location.hash.startsWith("#calendar/")?"calendar":"home", month=new Date(), filterTeam="", filterStatus="", toastTimer;
-let meetingWeek=null;
+let meetingWeek=null, selectedCalendarDay=null, mobileWeekGrid=false;
 const seoulDay = d => new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
 const today = () => seoulDay(new Date());
 const fmt = d => d ? new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(d)) : "";
@@ -135,7 +135,7 @@ function go(p){
  page=p;filterTeam="";filterStatus="";
  if(p==="calendar")history.replaceState(null,"", "#calendar/"+calendarScope);
  else if(location.hash.startsWith("#calendar/"))history.replaceState(null,"",location.pathname+location.search);
- render();
+ render();window.scrollTo({top:0,behavior:"instant"});
 }
 function openCalendarScope(id){
  calendarScope=id;location.hash="calendar/"+id;render();
@@ -146,17 +146,48 @@ window.addEventListener("hashchange",()=>{
  else if(page==="calendar")page="home";
  render();
 });
+const iconPaths={
+ home:"M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z",
+ calendar:"M4 6h16v15H4z M4 10h16 M8 3v5 M16 3v5",
+ task:"M5 4h14v17H5z M8 10l2 2 5-5 M8 16h8",
+ request:"M3 8h15l-3-3 M21 16H6l3 3 M18 8l-3 3 M6 16l3-3",
+ meeting:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 3",
+ room:"M4 21V4h16v17 M2 21h20 M9 21V8h6v13 M12 14h1",
+ accounts:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-2a7 7 0 0 1 14 0v2 M17 5a4 4 0 0 1 0 8 M18 15a6 6 0 0 1 4 6",
+ more:"M5 12h.1 M12 12h.1 M19 12h.1",
+ refresh:"M20 8a8 8 0 1 0 1 7 M20 3v5h-5"
+};
+function icon(id){
+ const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),path=document.createElementNS(ns,"path");
+ svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("class","ui-icon");svg.setAttribute("aria-hidden","true");
+ path.setAttribute("d",iconPaths[id]||iconPaths.more);path.setAttribute("fill","none");path.setAttribute("stroke","currentColor");path.setAttribute("stroke-width",id==="more"?"3.5":"1.7");path.setAttribute("stroke-linecap","round");path.setAttribute("stroke-linejoin","round");svg.append(path);return svg;
+}
+function art(id){
+ const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),use=document.createElementNS(ns,"use");
+ svg.setAttribute("viewBox",id==="hero"?"0 0 400 240":"0 0 160 110");svg.setAttribute("class","artwork");svg.setAttribute("aria-hidden","true");
+ use.setAttribute("href","./artwork.svg#"+id);svg.append(use);return svg;
+}
+const visibleNav=()=>nav.filter(([id])=>id!=="accounts"||isAdmin());
+function navButton(id,label,cls=""){
+ return el("button",{type:"button",class:cls+(page===id?" active":""),"aria-current":page===id?"page":null,onclick:()=>go(id)},icon(id),el("span",{},label));
+}
+function moreMenu(){
+ dialog("업무 메뉴",el("div",{class:"more-menu"},...visibleNav().map(([id,,label])=>el("button",{type:"button",class:"more-item",onclick:()=>{closeModal();go(id);}},icon(id),label))));
+}
 function render(){
  if(!me)return;
- const sidebar=el("aside",{class:"side"},
-  el("div",{class:"brand"},el("div",{class:"brandmark"},el("img",{src:"icon-192.png",alt:"EFWork 로고"})),el("div",{},el("strong",{},"EFWork"),el("small",{},"축제준비위원회 업무공간"))),
-  el("nav",{class:"nav","aria-label":"업무 메뉴"},...nav.filter(([id])=>id!=="accounts"||isAdmin()).map(([id,icon,label])=>el("button",{type:"button",class:page===id?"active":"","aria-current":page===id?"page":null,onclick:()=>go(id)},el("span",{class:"symbol","aria-hidden":"true"},icon),label))),
-  el("div",{class:"profile"},el("div",{},el("strong",{},me.name),el("div",{},el("small",{},team(me.team_id)+" · "+jobLabel(me.job_title)+(isAdmin()?" · 관리자":"")))),el("div",{class:"actions"},btn("앱 설치",installApp,"btn small"),btn("비밀번호",changePassword,"btn small"),btn("로그아웃",signout,"btn small"))));
+ const brand=el("button",{type:"button",class:"brand",onclick:()=>go("home")},el("span",{class:"brandmark"},el("img",{src:"icon-192.png",alt:""})),el("span",{},"EFWork"));
+ const profile=el("details",{class:"profile-menu"},el("summary",{},el("span",{class:"avatar"},(me.name||"E").slice(0,1)),el("span",{class:"profile-name"},me.name)),
+  el("div",{class:"profile-pop"},el("strong",{},me.name),el("small",{},team(me.team_id)+" · "+jobLabel(me.job_title)),btn("앱 설치",installApp,"btn small"),btn("비밀번호 변경",changePassword,"btn small"),btn("로그아웃",signout,"btn small")));
+ const topbar=el("header",{class:"topbar"},brand,el("nav",{class:"desktop-nav","aria-label":"업무 메뉴"},...visibleNav().map(([id,,label])=>navButton(id,label,"nav-link"))),profile);
+ const primary=[["home","홈"],["calendar","캘린더"],["task","업무"],["meeting","회의"]];
+ const mobile=el("nav",{class:"mobile-nav","aria-label":"모바일 업무 메뉴"},...primary.map(([id,label])=>navButton(id,label,"mobile-link")),
+  el("button",{type:"button",class:"mobile-link "+(["request","room","accounts"].includes(page)?"active":""),onclick:moreMenu},icon("more"),el("span",{},"더보기")));
  const main=el("main",{class:"main"});
- app.replaceChildren(el("div",{class:"shell"},sidebar,main));
+ app.replaceChildren(el("div",{class:"shell"},topbar,main,mobile));
  if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
 }
-function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EWHA FESTA WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
+function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EFWORK / WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
 function card(r){
  return el("button",{type:"button",class:"record",onclick:()=>run(()=>details(r))},
  el("div",{class:"row between"},el("span",{class:"pill "+r.kind},kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
@@ -168,9 +199,12 @@ function card(r){
 function cards(list){return list.length?el("div",{class:"grid"},...list.map(card)):el("div",{class:"empty"},"아직 등록된 항목이 없어요.");}
 function active(r){return !["done","cancelled"].includes(r.status);}
 function home(main){
- header(main,me.name+" 위원님, 안녕하세요","위원회 일정과 팀별 진행 상황을 한눈에 확인하세요.",[btn("+ 새 항목",()=>editForm(null,"task"),"btn primary")]);
- const stats=[["진행할 업무",records.filter(r=>r.kind==="task"&&active(r)).length,"task"],["협업 요청",records.filter(r=>r.kind==="request"&&active(r)).length,"request"],["예정 회의",records.filter(r=>r.kind==="meeting"&&showMeeting(r)&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).length,"meeting"],["오늘 일정",records.filter(r=>r.start_at&&seoulDay(new Date(r.start_at))===today()&&r.status!=="cancelled").length,"calendar"]];
- main.append(el("div",{class:"grid stats"},...stats.map(([l,n,p])=>el("button",{class:"card stat",type:"button",onclick:()=>go(p)},el("small",{},l),el("strong",{},n)))));
+ const date=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"long"}).format(new Date());
+ main.append(el("section",{class:"welcome"},el("div",{class:"welcome-copy"},el("div",{class:"eyebrow"},"EFWORK · "+date),el("h1",{},me.name+" 위원님, 안녕하세요"),el("p",{},"오늘의 일정과 우리 팀의 업무를 확인하세요."),el("div",{class:"actions"},btn("+ 업무 등록",()=>editForm(null,"task"),"btn primary"),btn("↻ 새로고침",refresh,"btn soft"))),el("div",{class:"welcome-art"},art("hero"))));
+ const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["회의 일정","meeting","참석 여부와 주간 시간표","meeting"],["협업 요청","request","제작 요청과 협업 진행","request"],["위원회실 예약","room","사용 시간 확인과 예약","room"]];
+ if(isAdmin())stats.push(["위원 관리","accounts","위원 계정과 권한 관리","accounts"]);
+ main.append(el("section",{class:"section"},el("div",{class:"row between sectionhead"},el("h2",{},"업무 바로가기")),el("div",{class:"shortcut-grid"},...stats.map(([label,id,desc,target])=>
+  el("button",{type:"button",class:"shortcut",onclick:()=>go(target)},el("span",{class:"shortcut-icon"},icon(id)),el("span",{class:"shortcut-copy"},el("strong",{},label),el("small",{},desc)),el("span",{class:"shortcut-art"},art(id)))))));
  const upcoming=records.filter(r=>r.start_at&&(r.kind!=="meeting"||showMeeting(r))&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
  const mine=records.filter(r=>["task","request"].includes(r.kind)&&active(r)&&(r.team_id===me.team_id||r.target_team_id===me.team_id||r.assignee_id===me.id)).slice(-6).reverse();
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));
@@ -296,9 +330,21 @@ function weeklyPlanner(container){
   };
   for(const x of sorted){if(group.length&&x.start>=groupEnd){draw();group=[];groupEnd=-1;}group.push(x);groupEnd=Math.max(groupEnd,x.end);}draw();return col;
  });
+ const agenda=el("div",{class:"week-agenda"});
+ for(let i=0;i<days.length;i++){
+  const list=segments[i].slice().sort((a,b)=>a.start-b.start);
+  if(!list.length)continue;
+  agenda.append(el("section",{class:"agenda-day"},el("h3",{},dayLabel(days[i])+(days[i]===today()?" · 오늘":"")),
+   ...list.map(({r})=>el("button",{type:"button",class:"agenda-entry",onclick:()=>run(()=>details(r))},
+    el("span",{class:"agenda-time"},timeLabel(r.start_at)+"–"+timeLabel(r.end_at)),el("strong",{},r.title),el("small",{},r.status==="done"?"완료":"확정")))));
+ }
+ if(!items.length)agenda.append(el("p",{class:"empty"},"이 주에 확정된 회의가 없어요."));
+ const view=el("div",{class:"planner-view "+(mobileWeekGrid?"show-grid":"")},
+  el("div",{class:"mobile-view-switch"},btn(mobileWeekGrid?"목록으로 보기":"시간표로 보기",()=>{mobileWeekGrid=!mobileWeekGrid;render();},"btn small")),agenda);
+ container.append(view);
  const body=el("div",{class:"week-body"},rail,...cols);
  if(!items.length)container.append(el("p",{class:"meta planner-range"},"이 주에 확정된 회의가 없어요."));
- container.append(el("div",{class:"week-scroll"},el("div",{class:"week-grid"},head,body)));
+ view.append(el("div",{class:"week-scroll"},el("div",{class:"week-grid"},head,body)));
 }
 function recordScope(r){return timedKind(r.kind)?(r.calendar_scope||"all"):(r.team_id||"all");}
 function matchesCalendar(r,scope){
@@ -318,9 +364,9 @@ function calendar(main){
   main.append(el("div",{class:"scope-buttons parts","aria-label":"홍보디자인팀 파트 선택"},...scopeButtons([["promotion","전체 파트"],...promotionParts.filter(([id])=>canViewScope(id))])));
  }
  main.append(el("p",{class:"meta calendar-caption"},calendarScope==="overview"?"모든 팀의 일정을 표시해요.":scopeLabel(calendarScope)+" 캘린더 · 이 캘린더에 등록된 일정만 표시해요."));
- const shift=n=>{month=new Date(y,m+n,1);render();};
- main.append(el("div",{class:"row between sectionhead"},el("h2",{},y+"년 "+(m+1)+"월"),el("div",{class:"actions"},btn("‹",()=>shift(-1)),btn("오늘",()=>{month=new Date();render();}),btn("›",()=>shift(1)))));
- const grid=el("div",{class:"calendar"},...["일","월","화","수","목","금","토"].map(d=>el("div",{class:"weekday"},d)));
+ const shift=n=>{month=new Date(y,m+n,1);selectedCalendarDay=null;render();};
+ main.append(el("div",{class:"row between sectionhead"},el("h2",{},y+"년 "+(m+1)+"월"),el("div",{class:"actions"},btn("‹",()=>shift(-1)),btn("오늘",()=>{month=new Date();selectedCalendarDay=today();render();}),btn("›",()=>shift(1)))));
+ const grid=el("div",{class:"calendar calendar-desktop"},...["일","월","화","수","목","금","토"].map(d=>el("div",{class:"weekday"},d)));
  const first=new Date(y,m,1).getDay(),count=new Date(y,m+1,0).getDate(),cells=Math.ceil((first+count)/7)*7;
  for(let i=0;i<cells;i++){
   let d=i-first+1;if(d<1||d>count){grid.append(el("div",{class:"day off"}));continue;}
@@ -332,7 +378,25 @@ function calendar(main){
    Object.assign(event.style,{backgroundColor:color+"22",borderLeft:"3px solid "+color,color:"#25362f"});
    event.title=r.title+" · "+calendarStatus(r);day.append(event);
   }grid.append(day);
- }main.append(grid,el("p",{class:"meta",style:{marginTop:"10px"}},canManageCalendar()?"날짜 숫자를 누르면 해당 날짜에 일정을 등록할 수 있어요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
+ }
+ main.append(grid);
+ const prefix=y+"-"+String(m+1).padStart(2,"0")+"-";
+ if(!selectedCalendarDay||!selectedCalendarDay.startsWith(prefix))selectedCalendarDay=today().startsWith(prefix)?today():prefix+"01";
+ const dayRecords=key=>records.filter(r=>matchesCalendar(r,calendarScope)&&((r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key))).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
+ const compact=el("div",{class:"mobile-month"},...["일","월","화","수","목","금","토"].map(d=>el("span",{class:"mobile-weekday"},d)));
+ for(let i=0;i<cells;i++){
+  const d=i-first+1;
+  if(d<1||d>count){compact.append(el("span"));continue;}
+  const key=prefix+String(d).padStart(2,"0"),events=dayRecords(key);
+  compact.append(el("button",{type:"button",class:"mobile-day "+(key===selectedCalendarDay?"chosen ":"")+(key===today()?"is-today":""),"aria-label":dayLabel(key)+" 일정 "+events.length+"개","aria-pressed":String(key===selectedCalendarDay),onclick:()=>{selectedCalendarDay=key;render();}},
+   el("span",{},d),el("i",{class:events.length?"has-events":""})));
+ }
+ const selected=dayRecords(selectedCalendarDay);
+ const agenda=el("section",{class:"mobile-calendar-agenda"},el("div",{class:"row between"},el("h3",{},dayLabel(selectedCalendarDay)),
+  canManageCalendar()?btn("+ 일정",()=>editForm(null,"schedule",selectedCalendarDay),"btn small"):null),
+  ...(selected.length?selected.map(r=>el("button",{type:"button",class:"agenda-entry",onclick:()=>run(()=>details(r))},
+   el("span",{class:"agenda-time"},r.start_at?timeLabel(r.start_at):"종일"),el("strong",{},r.title),el("small",{},calendarStatus(r.status)))):[el("p",{class:"empty"},"이 날짜에 등록된 일정이 없어요.")]));
+ main.append(el("div",{class:"mobile-calendar"},compact,agenda),el("p",{class:"meta calendar-help"},canManageCalendar()?"날짜를 선택해 일정을 확인하거나 등록하세요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
 }
 function editForm(r=null,kind="task",day=""){
  const timed=["schedule","meeting","room"].includes(kind), workflow=["task","request"].includes(kind);
