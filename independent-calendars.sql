@@ -1,12 +1,13 @@
 begin;
 
+alter table public.portal_records drop constraint portal_calendar_scope_check;
+
 -- Give existing meetings and room bookings their team's calendar.
 update public.portal_records set calendar_scope=case
  when team_id in ('booth','operations','safety','program','partnership','stage','promotion','design','media','pr') then team_id
  else 'all' end
  where kind in ('meeting','room') and calendar_scope is null;
 
-alter table public.portal_records drop constraint portal_calendar_scope_check;
 alter table public.portal_records add constraint portal_calendar_scope_check check (
  (kind in ('schedule','meeting','room') and calendar_scope is not null and calendar_scope in
   ('all','leaders','booth','operations','safety','program','partnership','stage','promotion','design','media','pr'))
