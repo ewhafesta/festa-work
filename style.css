@@ -27,3 +27,23 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:24px;width:min(56
 .calendar-caption{margin:0 0 12px;font-weight:700}
 .event-cancelled{text-decoration:line-through;opacity:.78}
 input[type=color]{width:54px;height:38px;padding:3px;cursor:pointer}
+.pending-board{display:grid;gap:12px}
+.meeting-card{border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:10px;background:#fbfcfa}
+.candidate{display:grid;gap:8px;padding:10px 12px;border-left:3px solid #83a995;background:white;border-radius:5px 10px 10px 5px}
+.candidate .btn,.meeting-card .btn{white-space:normal}
+.planner-range{margin:0 0 12px}
+.week-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:white}
+.week-grid{min-width:930px}
+.week-head,.week-body{display:grid;grid-template-columns:62px repeat(7,minmax(0,1fr))}
+.week-head{background:#edf3ec;font-size:.8rem;font-weight:700;text-align:center}
+.week-head>div{padding:10px 3px;border-right:1px solid var(--line)}
+.week-head .current-day{background:#d8eadd;color:var(--green)}
+.time-rail,.week-day{position:relative;min-width:0}
+.time-rail{background:#f6f8f5;border-right:1px solid var(--line)}
+.time-rail span{position:absolute;right:7px;font-size:.72rem;color:var(--muted);line-height:1.2;padding-top:3px}
+.week-day{border-right:1px solid var(--line);background-image:linear-gradient(to bottom,var(--line) 1px,transparent 1px)}
+.week-event{position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:1px;overflow:hidden;text-align:left;border:0;border-left:3px solid;border-radius:5px;padding:3px 5px;color:#26372e;line-height:1.15;z-index:1}
+.week-event strong,.week-event small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.week-event strong{font-size:.8rem}.week-event small{font-size:.68rem;color:#40574a}
+.week-event.finished{opacity:.75}
+@media(max-width:650px){.meeting-card{padding:11px}.week-scroll{margin:0 -3px}.planner-range{font-size:.78rem}}

@@ -45,6 +45,7 @@ let calendarScope=readCalendarScope();
 const priorities = {low:"낮음",normal:"보통",high:"높음"};
 const nav = [["home","⌂","대시보드"],["calendar","▦","캘린더"],["task","✓","팀별 업무"],["request","⇄","협업 요청"],["meeting","◷","회의 일정"],["room","▣","위원회실 예약"],["accounts","♙","위원 관리"]];
 let me=null, teams=[], members=[], records=[], page=location.hash.startsWith("#calendar/")?"calendar":"home", month=new Date(), filterTeam="", filterStatus="", toastTimer;
+let meetingWeek=null;
 const seoulDay = d => new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
 const today = () => seoulDay(new Date());
 const fmt = d => d ? new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(d)) : "";
@@ -147,7 +148,7 @@ function render(){
   el("div",{class:"profile"},el("div",{},el("strong",{},me.name),el("div",{},el("small",{},team(me.team_id)+" · "+jobLabel(me.job_title)+(isAdmin()?" · 관리자":"")))),el("div",{class:"actions"},btn("앱 설치",installApp,"btn small"),btn("비밀번호",changePassword,"btn small"),btn("로그아웃",signout,"btn small"))));
  const main=el("main",{class:"main"});
  app.replaceChildren(el("div",{class:"shell"},sidebar,main));
- if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
+ if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
 }
 function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EWHA FESTA WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
 function card(r){
@@ -179,6 +180,118 @@ function listPage(main,kind){
  let rs=records.filter(r=>r.kind===kind&&(!filterTeam||r.team_id===filterTeam||r.target_team_id===filterTeam)&&(!filterStatus||r.status===filterStatus)).reverse();
  if(["meeting","room"].includes(kind))rs.sort((a,b)=>a.start_at.localeCompare(b.start_at));
  main.append(cards(rs));
+}
+const addDays=(key,n)=>new Date(Date.parse(key+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
+const mondayOf=key=>addDays(key,-((new Date(key+"T00:00:00Z").getUTCDay()+6)%7));
+const dayStart=key=>Date.parse(key+"T00:00:00+09:00");
+const dayLabel=key=>new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",weekday:"short"}).format(new Date(dayStart(key)+43200000));
+const timeLabel=d=>new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(d));
+const canOrganizeMeeting=r=>isAdmin()||r.team_id===me.team_id;
+
+async function relatedRows(table,column,ids,order){
+ const rows=[];
+ for(let i=0;i<ids.length;i+=50){
+  for(let offset=0;;offset+=1000){
+   let q=db.from(table).select("*").in(column,ids.slice(i,i+50)).order(order);
+   q=q.order(table==="portal_meeting_slots"?"id":"member_id").range(offset,offset+999);
+   const {data,error}=await q;if(error)throw error;rows.push(...data);if(data.length<1000)break;
+  }
+ }
+ return rows;
+}
+function meetings(main){
+ if(!meetingWeek)meetingWeek=mondayOf(today());
+ header(main,"회의 일정","참석 가능 시간을 모으고 확정된 회의를 주간 시간표에서 확인하세요.",
+  [btn("+ 회의 등록",()=>editForm(null,"meeting"),"btn primary")]);
+ const pending=records.filter(r=>r.kind==="meeting"&&r.status==="todo").sort((a,b)=>a.start_at.localeCompare(b.start_at));
+ const board=el("div",{class:"pending-board"});
+ main.append(el("section",{class:"panel section"},el("div",{class:"row between sectionhead"},
+  el("h2",{},"미확정 회의"),el("span",{class:"pill"},pending.length+"건")),board));
+ const loadBoard=async()=>{
+  if(!pending.length){board.replaceChildren(el("p",{class:"empty"},"미확정 회의가 없어요."));return;}
+  board.replaceChildren(el("p",{class:"meta"},"참석 응답을 불러오는 중이에요."));
+  try{
+   const ids=pending.map(r=>r.id);
+   const [slots,rs]=await Promise.all([relatedRows("portal_meeting_slots","record_id",ids,"start_at"),relatedRows("portal_rsvps","record_id",ids,"record_id")]);
+   const votes=await relatedRows("portal_slot_votes","slot_id",slots.map(s=>s.id),"slot_id");
+   if(!board.isConnected)return;
+   board.replaceChildren(...pending.map(r=>{
+    const candidates=[{id:null,start_at:r.start_at,end_at:r.end_at},...slots.filter(s=>s.record_id===r.id)];
+    const options=candidates.map(s=>{
+     const responses=s.id?votes.filter(v=>v.slot_id===s.id):rs.filter(v=>v.record_id===r.id);
+     const own=responses.find(v=>v.member_id===me.id)?.response;
+     const choices=el("div",{class:"row"});
+     for(const [value,label] of Object.entries({yes:"참석 가능",maybe:"미정",no:"참석 어려움"})){
+      choices.append(btn((own===value?"✓ ":"")+label+" "+responses.filter(v=>v.response===value).length,()=>run(async()=>{
+       const table=s.id?"portal_slot_votes":"portal_rsvps",key=s.id?"slot_id":"record_id";
+       const {error}=await db.from(table).upsert({[key]:s.id||r.id,member_id:me.id,response:value},{onConflict:key+",member_id"});
+       if(error)throw error;await loadBoard();toast("참석 응답을 저장했어요.");
+      }),"btn small "+(own===value?"primary":"")));
+     }
+     if(canOrganizeMeeting(r))choices.append(btn("이 시간 확정",()=>confirmMeeting(r,s),"btn small"));
+     return el("div",{class:"candidate"},el("strong",{},fmt(s.start_at)+" ~ "+fmt(s.end_at)),choices);
+    });
+    const actions=el("div",{class:"row"},btn("상세 보기",()=>run(()=>details(r)),"btn small"));
+    if(canOrganizeMeeting(r))actions.append(btn("+ 시간 후보",()=>slotForm(r,()=>render()),"btn small"));
+    return el("article",{class:"meeting-card"},el("div",{class:"row between"},el("h3",{},r.title),el("span",{class:"pill"},"미확정")),
+     el("p",{class:"meta"},scopeLabel(recordScope(r))+(r.location?" · "+r.location:"")),...options,actions);
+   }));
+  }catch(e){board.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>run(loadBoard),"btn small"));}
+ };
+ run(loadBoard);
+ const planner=el("section",{class:"panel section"});
+ main.append(planner);weeklyPlanner(planner);
+ const cancelled=records.filter(r=>r.kind==="meeting"&&r.status==="cancelled");
+ if(cancelled.length)main.append(el("details",{class:"panel section"},el("summary",{},"취소된 회의 · "+cancelled.length+"건"),cards(cancelled)));
+}
+function confirmMeeting(r,slot){
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"회의 확정");
+ dialog("회의 시간 확정",el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="";
+  try{
+   const {data,error}=await db.from("portal_records").update({status:"doing",start_at:slot.start_at,end_at:slot.end_at,confirmed_slot_id:slot.id})
+    .eq("id",r.id).eq("status","todo").select("id").maybeSingle();
+   if(error)throw error;if(!data)throw Error("이미 확정되었거나 수정 권한이 없어요.");
+   meetingWeek=mondayOf(seoulDay(new Date(slot.start_at)));closeModal();await loadData();render();toast("회의를 확정하고 주간 시간표에 옮겼어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("strong",{},r.title),el("p",{},fmt(slot.start_at)+" ~ "+fmt(slot.end_at)),err,save,btn("취소",closeModal)));
+}
+function weeklyPlanner(container){
+ const days=Array.from({length:7},(_,i)=>addDays(meetingWeek,i));
+ const confirmed=records.filter(r=>r.kind==="meeting"&&["doing","done"].includes(r.status));
+ const segments=days.map(key=>{
+  const start=dayStart(key),end=start+86400000;
+  return confirmed.filter(r=>Date.parse(r.start_at)<end&&Date.parse(r.end_at)>start).map(r=>({r,
+   start:Math.max(0,(Date.parse(r.start_at)-start)/60000),end:Math.min(1440,(Date.parse(r.end_at)-start)/60000)}));
+ });
+ const items=segments.flat(),firstHour=Math.min(8,...items.map(x=>Math.floor(x.start/60))),lastHour=Math.max(22,...items.map(x=>Math.ceil(x.end/60)));
+ const hourHeight=64,height=(lastHour-firstHour)*hourHeight;
+ const shift=n=>{meetingWeek=addDays(meetingWeek,n);render();};
+ container.append(el("div",{class:"row between sectionhead"},el("h2",{},"위클리 플래너"),
+  el("div",{class:"actions"},btn("‹ 이전 주",()=>shift(-7),"btn small"),btn("이번 주",()=>{meetingWeek=mondayOf(today());render();},"btn small"),btn("다음 주 ›",()=>shift(7),"btn small"))),
+  el("p",{class:"meta planner-range"},dayLabel(days[0])+" ~ "+dayLabel(days[6])+" · 한국 시간"));
+ const head=el("div",{class:"week-head"},el("div",{},"시간"),...days.map(d=>el("div",{class:d===today()?"current-day":""},dayLabel(d))));
+ const rail=el("div",{class:"time-rail",style:{height:height+"px"}},...Array.from({length:lastHour-firstHour},(_,i)=>el("span",{style:{top:i*hourHeight+"px"}},String(firstHour+i).padStart(2,"0")+":00")));
+ const cols=segments.map(list=>{
+  const col=el("div",{class:"week-day",style:{height:height+"px",backgroundSize:"100% "+hourHeight+"px"}});
+  const sorted=list.sort((a,b)=>a.start-b.start||a.end-b.end);let group=[],groupEnd=-1;
+  const draw=()=>{
+   if(!group.length)return;const ends=[];
+   for(const x of group){let lane=ends.findIndex(end=>end<=x.start);if(lane<0)lane=ends.length;ends[lane]=x.end;x.lane=lane;}
+   const lanes=ends.length;
+   for(const x of group){
+    const top=(x.start-firstHour*60)/60*hourHeight,h=Math.max(25,(x.end-x.start)/60*hourHeight-2);
+    const color=x.r.calendar_color||calendarColor(recordScope(x.r));
+    const block=el("button",{type:"button",class:"week-event "+(x.r.status==="done"?"finished":""),style:{top:top+"px",height:h+"px",left:(x.lane*100/lanes)+"%",width:(100/lanes)+"%",backgroundColor:color+"25",borderLeftColor:color},onclick:()=>run(()=>details(x.r))},
+     el("strong",{},x.r.title),el("small",{},timeLabel(x.r.start_at)+"–"+timeLabel(x.r.end_at)),el("small",{},x.r.status==="done"?"완료":"확정됨"));
+    block.title=x.r.title+" · "+fmt(x.r.start_at)+" ~ "+fmt(x.r.end_at);col.append(block);
+   }
+  };
+  for(const x of sorted){if(group.length&&x.start>=groupEnd){draw();group=[];groupEnd=-1;}group.push(x);groupEnd=Math.max(groupEnd,x.end);}draw();return col;
+ });
+ const body=el("div",{class:"week-body"},rail,...cols);
+ if(!items.length)container.append(el("p",{class:"meta planner-range"},"이 주에 확정된 회의가 없어요."));
+ container.append(el("div",{class:"week-scroll"},el("div",{class:"week-grid"},head,body)));
 }
 function recordScope(r){return timedKind(r.kind)?(r.calendar_scope||"all"):(r.team_id||"all");}
 function matchesCalendar(r,scope){
@@ -257,6 +370,7 @@ function editForm(r=null,kind="task",day=""){
    if(!r)Object.assign(data,{kind,team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
    if(timed)data.calendar_scope=scope.value;
    if(timed)data.calendar_color=customColor.checked?color.value:null;
+   if(kind==="meeting"&&r?.confirmed_slot_id&&(status.value==="todo"||iso(start.value)!==new Date(r.start_at).toISOString()||iso(end.value)!==new Date(r.end_at).toISOString()))data.confirmed_slot_id=null;
    if(!data.title&&!targetOnly)throw Error("제목을 입력해 주세요.");
    const {error}=r?await db.from("portal_records").update(data).eq("id",r.id):await db.from("portal_records").insert(data);
    if(error)throw error;closeModal();await loadData();render();toast("저장했어요.");
@@ -288,13 +402,14 @@ async function details(r){
   const summary=el("p",{class:"meta"},"참석 응답을 불러오는 중이에요.");
   body.append(el("h3",{},"회의 참석 여부"),vote,summary);
   const labels={yes:"참석 가능",maybe:"미정",no:"참석 어려움"};
-  const updateVotes=async()=>{const {data,error}=await db.from("portal_rsvps").select("*").eq("record_id",r.id);if(error)throw error;summary.textContent=Object.entries(labels).map(([v,l])=>l+" "+data.filter(x=>x.response===v).length+"명").join(" · ");};
+  const voteTable=r.confirmed_slot_id?"portal_slot_votes":"portal_rsvps",voteKey=r.confirmed_slot_id?"slot_id":"record_id",voteId=r.confirmed_slot_id||r.id;
+  const updateVotes=async()=>{const {data,error}=await db.from(voteTable).select("*").eq(voteKey,voteId);if(error)throw error;summary.textContent=Object.entries(labels).map(([v,l])=>l+" "+data.filter(x=>x.response===v).length+"명").join(" · ");};
   for(const [v,l] of Object.entries(labels))vote.append(btn(l,()=>run(async()=>{
-   const {error}=await db.from("portal_rsvps").upsert({record_id:r.id,member_id:me.id,response:v},{onConflict:"record_id,member_id"});
+   const {error}=await db.from(voteTable).upsert({[voteKey]:voteId,member_id:me.id,response:v},{onConflict:voteKey+",member_id"});
    if(error)throw error;await updateVotes();toast("참석 응답을 저장했어요.");
   }),"btn small"));
   run(updateVotes);
-  meetingPoll(r,body);
+  if(r.status==="todo")meetingPoll(r,body);
  }
  const comments=el("div"), text=input("text","",{required:true,maxLength:4000,placeholder:"댓글을 입력해 주세요."});
  const send=el("button",{type:"submit",class:"btn primary"},"댓글 등록");
@@ -348,7 +463,7 @@ function meetingPoll(r,body){
  if(r.status!=="cancelled"&&(isAdmin()||r.team_id===me.team_id))title.append(btn("+ 후보 추가",()=>slotForm(r),"btn small"));
  body.append(title,list);run(reload);
 }
-function slotForm(r){
+function slotForm(r,onSaved=null){
  const start=input("datetime-local",localInput(r.start_at),{required:true});
  const end=input("datetime-local",localInput(r.end_at),{required:true});
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"후보 등록");
@@ -356,9 +471,10 @@ function slotForm(r){
   e.preventDefault();save.disabled=true;err.textContent="";
   try{
    if(end.value<=start.value)throw Error("종료 시간을 확인해 주세요.");
+   if(start.value===localInput(r.start_at)&&end.value===localInput(r.end_at))throw Error("기본 제안 시간과 다른 후보를 입력해 주세요.");
    const {error}=await db.from("portal_meeting_slots").insert({record_id:r.id,start_at:iso(start.value),end_at:iso(end.value)});
    if(error?.code==="23505")throw Error("이미 등록된 시간 후보예요.");
-   if(error)throw error;closeModal();await details(r);toast("시간 후보를 추가했어요.");
+   if(error)throw error;closeModal();if(onSaved)onSaved();else await details(r);toast("시간 후보를 추가했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end),err,save));
 }
