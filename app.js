@@ -300,6 +300,18 @@ function home(main){
  const mine=records.filter(r=>["task","request"].includes(r.kind)&&active(r)&&(requestTeamMember(me.team_id,r.team_id)||requestTeamMember(me.team_id,r.target_team_id)||r.assignee_id===me.id)).slice(-6).reverse();
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));
 
+ const links=[
+  ["인스타그램","https://www.instagram.com/ewha_festa/","소식과 현장 사진"],
+  ["유튜브","https://www.youtube.com/@ewhafesta","영상과 기록"],
+  ["링크트리","https://linktr.ee/2026ewhafesta","축제 링크 모음"],
+  ["에브리타임","https://everytime.kr/","학교 커뮤니티"],
+  ["이화이언","https://ewhaian.com/","이화인 커뮤니티"],
+  ["축제 홈페이지","https://ewhafesta.github.io/ewha_festa/","공개 축제 홈페이지"],
+  ["공지 관리","https://ewhafesta.github.io/ewha_festa/admin.html","공개 홈페이지 공지 관리"],
+  ["구글 드라이브","https://drive.google.com/","공유 자료와 문서"],
+  ["구글 메일","https://mail.google.com/","위원회 메일함"],
+ ];
+ main.append(el("footer",{class:"external-links"},el("div",{class:"sectionhead"},el("div",{class:"eyebrow"},"EFWORK SHORTCUTS"),el("h2",{},"외부 바로가기"),el("p",{},"업무에 필요한 사이트를 빠르게 열어요.")),el("nav",{class:"external-link-grid","aria-label":"외부 사이트 바로가기"},...links.map(([label,url,desc])=>el("a",{href:url,target:"_blank",rel:"noopener noreferrer",class:"external-link"},el("strong",{},label),el("span",{},desc),el("span",{class:"external-arrow","aria-hidden":"true"},"↗"))))));
 }
 const cnStages=[["brief","기획안 전달"],["production","제작"],["feedback","피드백"],["revision","수정"],["complete","제작 완료"],["uploaded","업로드 완료"]];
 const cnStageLabels={...Object.fromEntries(cnStages),cancelled:"취소"};
