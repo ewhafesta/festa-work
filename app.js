@@ -216,7 +216,7 @@ async function signout(){await run(async()=>{
   }catch{}
  }
  let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;if(notificationChannel){await db.removeChannel(notificationChannel);notificationChannel=null;}
- notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;cnProjects=[];cnAudience="all";cnStage="all";cnQuery="";cnPage=1;cnGeneralPage=1;noticeRows=[];attRows=[];noticeTab="all";attTab="all";noticePageNo=1;attPageNo=1;taskMode="team";me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
+ notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;cnProjects=[];cnAudience="all";cnStage="all";cnQuery="";cnPage=1;cnGeneralPage=1;noticeRows=[];attRows=[];attSummaryRows=[];attSummaryQuery="";attSummaryTeam="";leadAssigneeFilter="";noticeTab="all";attTab="team";noticePageNo=1;attPageNo=1;taskMode="team";me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
 async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}
 function go(p){
  page=p;filterTeam="";filterStatus="";
@@ -283,7 +283,7 @@ function card(r){
  return el("button",{type:"button",class:"record",onclick:()=>run(()=>details(r))},
  el("div",{class:"row between"},el("span",{class:"pill "+r.kind},r.is_cardnews?"카드뉴스":isLeadershipTask(r)?"팀장단 업무":kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
  el("h3",{},r.title),
- el("div",{class:"meta"},r.kind==="request"?"요청 · "+team(r.team_id)+" / "+member(r.created_by):team(r.team_id)+(r.assignee_id?" · "+member(r.assignee_id):"")),
+ el("div",{class:"meta"},r.kind==="request"?"요청 · "+team(r.team_id)+" / "+member(r.created_by):isLeadershipTask(r)?"담당 · "+member(r.assignee_id):team(r.team_id)+(r.assignee_id?" · "+member(r.assignee_id):"")),
  r.kind==="request"?el("div",{class:"meta"},"받는 팀 · "+team(r.target_team_id)+(r.assignee_id?" · 담당 "+member(r.assignee_id):"")):null,
  el("div",{class:"meta"},r.start_at?fmt(r.start_at)+(r.end_at?" ~ "+fmt(r.end_at):""):r.due_on?"마감 "+r.due_on:""));
 }
@@ -507,12 +507,15 @@ function cnActionDialog(p,action){
 // Private notices and in-person meeting attendance.
 const leadershipTaskRole=m=>["chair","vice","team_lead"].includes(m?.job_title);
 const isLeadershipTask=r=>r?.kind==="task"&&r.calendar_scope==="leaders";
+const canEditLeadership=r=>leadershipTaskRole(me)&&(seesAllTeams()||r.created_by===me.id||r.assignee_id===me.id);
+const leadershipPeople=()=>members.filter(m=>memberAvailable(m)&&leadershipTaskRole(m));
+let leadAssigneeFilter="";
 const attendanceManager=()=>["chair","vice","team_lead","deputy_lead"].includes(me?.job_title);
 const noticeWriter=()=>seesAllTeams()||["team_lead","deputy_lead","part_lead"].includes(me?.job_title);
 const noticeScopeLabel=n=>n.scope==="all"?"전체 공지":team(n.team_id)+" 공지";
 const attScopeLabel=n=>n.scope==="all"?"전체회의":team(n.team_id)+" 정기회의";
 const attendanceOpen=n=>n.open&&!n.closed_at&&new Date(n.expires_at).getTime()>Date.now();
-let taskMode="team",noticeTab="all",noticePageNo=1,noticeRows=[],attTab="all",attPageNo=1,attRows=[];
+let taskMode="team",noticeTab="all",noticePageNo=1,noticeRows=[],attTab="team",attPageNo=1,attRows=[];
 async function internalRpc(name,args={}){const {data,error}=await db.rpc(name,args);if(error)throw error;return data;}
 function noticePage(main){
  header(main,"공지사항","위원회 전체와 소속 팀의 공지를 확인하세요.",noticeWriter()?[btn("+ 공지 작성",()=>noticeForm(),"btn primary")]:[]);
@@ -522,19 +525,21 @@ function noticePage(main){
 function internalTabs(options,current,fn){
  return el("div",{class:"internal-tabs"},...options.map(([key,label])=>el("button",{type:"button",class:"internal-tab"+(current===key?" active":""),"aria-pressed":String(current===key),onclick:()=>fn(key)},label)));
 }
+function noticeListItem(n){
+ const pinned=n.pin_style&&n.pin_style!=="none";
+ return el("button",{type:"button",class:"internal-notice-item"+(pinned?" pinned pin-"+n.pin_style:""),onclick:()=>noticeDetails(n)},el("div",{class:"internal-title-row"},el("div",{class:"row"},pinned?el("span",{class:"notice-pin-mark"},"📌 고정"):null,el("span",{class:"pill "+(n.scope==="all"?"doing":"")},noticeScopeLabel(n))),el("span",{class:"meta"},fmt(n.created_at))),el("strong",{},n.title),el("span",{class:"meta"},(n.author_name||member(n.author_id))+" · "+(n.scope==="all"?"위원장단":team(n.team_id))));
+}
 function drawNotices(panel){
  const rows=noticeRows.filter(n=>noticeTab==="all"||n.scope===(noticeTab==="all-scope"?"all":noticeTab));
- const pages=Math.max(1,Math.ceil(rows.length/10));noticePageNo=Math.min(noticePageNo,pages);
- panel.replaceChildren(internalTabs([["all","모든 공지"],["full","전체 공지"],["team",seesAllTeams()?"팀별 공지":"우리 팀 공지"]].map(([k,l])=>[k==="full"?"all-scope":k,l]),noticeTab,k=>{noticeTab=k;noticePageNo=1;drawNotices(panel);}),
- el("div",{class:"row between sectionhead"},el("h2",{},noticeTab==="all-scope"?"전체 공지":noticeTab==="team"?"팀별 공지":"공지 목록"),el("span",{class:"meta"},(noticeTab==="all-scope"?noticeRows.filter(n=>n.scope==="all").length:rows.length)+"건")));
- const visible=noticeTab==="all-scope"?noticeRows.filter(n=>n.scope==="all"):rows;
- const total=Math.max(1,Math.ceil(visible.length/10));noticePageNo=Math.min(noticePageNo,total);
- panel.append(el("div",{class:"internal-list"},...(visible.length?visible.slice((noticePageNo-1)*10,noticePageNo*10).map(n=>
-  el("button",{type:"button",class:"internal-notice-item",onclick:()=>noticeDetails(n)},el("div",{class:"internal-title-row"},el("span",{class:"pill "+(n.scope==="all"?"doing":"")},noticeScopeLabel(n)),el("span",{class:"meta"},fmt(n.created_at))),el("strong",{},n.title),el("span",{class:"meta"},(n.author_name||member(n.author_id))+" · "+(n.scope==="all"?"위원장단":team(n.team_id))))):[el("p",{class:"empty"},"등록된 공지가 없어요.")])),
- total>1?cnPager(noticePageNo,total,p=>{noticePageNo=p;drawNotices(panel);}):null);
+ const pinned=rows.filter(n=>n.pin_style&&n.pin_style!=="none"),regular=rows.filter(n=>!n.pin_style||n.pin_style==="none");
+ const pages=Math.max(1,Math.ceil(regular.length/10));noticePageNo=Math.min(noticePageNo,pages);
+ panel.replaceChildren(internalTabs([["all","모든 공지"],["all-scope","전체 공지"],["team",seesAllTeams()?"팀별 공지":"우리 팀 공지"]],noticeTab,k=>{noticeTab=k;noticePageNo=1;drawNotices(panel);}),
+ el("div",{class:"row between sectionhead"},el("h2",{},noticeTab==="all-scope"?"전체 공지":noticeTab==="team"?"팀별 공지":"공지 목록"),el("span",{class:"meta"},rows.length+"건")));
+ if(pinned.length)panel.append(el("div",{class:"pinned-notice-list"},...pinned.map(noticeListItem)));
+ panel.append(el("div",{class:"internal-list"},...(regular.length?regular.slice((noticePageNo-1)*10,noticePageNo*10).map(noticeListItem):!pinned.length?[el("p",{class:"empty"},"등록된 공지가 없어요.")]:[])),pages>1?cnPager(noticePageNo,pages,p=>{noticePageNo=p;drawNotices(panel);}):null);
 }
 function noticeDetails(n){
- const body=el("div",{class:"form"},el("div",{class:"row between"},el("span",{class:"pill doing"},noticeScopeLabel(n)),el("span",{class:"meta"},fmt(n.created_at))),el("h3",{class:"internal-notice-title"},n.title),el("span",{class:"meta"},"작성자 · "+(n.author_name||member(n.author_id))),
+ const body=el("div",{class:"form"},el("div",{class:"row between"},el("span",{class:"pill doing"},noticeScopeLabel(n)),el("span",{class:"meta"},fmt(n.created_at))),n.pin_style&&n.pin_style!=="none"?el("div",{class:"notice-pin-label pin-"+n.pin_style},"📌 상단 고정 공지"):null,el("h3",{class:"internal-notice-title"},n.title),el("span",{class:"meta"},"작성자 · "+(n.author_name||member(n.author_id))),
   el("div",{class:"internal-notice-body detailtext"},n.body),n.links?.length?el("section",{class:"form"},el("strong",{},"관련 자료"),cnLinks(n.links,"자료 링크")):null);
  if(n.can_edit)body.append(el("div",{class:"actions"},btn("공지 수정",()=>noticeForm(n)),btn("공지 삭제",()=>noticeDelete(n),"btn danger")));
  dialog("공지사항 상세",body);
@@ -546,47 +551,53 @@ function noticeForm(n=null){
  if(!noticeWriter())return;
  const scope=seesAllTeams()?"all":"team",title=input("text",n?.title||"",{required:true,maxLength:180,placeholder:"공지 제목"}),
  body=el("textarea",{value:n?.body||"",required:true,maxLength:15000,rows:9,placeholder:"안내할 내용, 일정, 준비사항 등을 작성해 주세요."}),
- links=el("textarea",{value:(n?.links||[]).join("\n"),rows:3,placeholder:"https://…\nhttps://…"}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},n?"수정 저장":"공지 등록");
+ links=el("textarea",{value:(n?.links||[]).join("\n"),rows:3,placeholder:"https://…\nhttps://…"}),pinStyle=select([["none","고정 안 함"],["yellow","📌 노란색 상단 고정"],["red","📌 빨간색 상단 고정"]],n?.pin_style||"none"),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},n?"수정 저장":"공지 등록");
  dialog(n?"공지 수정":"새 공지 작성",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;err.textContent="";
   try{const urls=links.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(urls.length>8||urls.some(x=>!/^https?:\/\/[^\s]+$/i.test(x)))throw Error("https:// 또는 http:// 링크를 한 줄에 하나씩 최대 8개 입력해 주세요.");
-   await internalRpc("portal_notice_save",{p_id:n?.id||null,p_scope:n?.scope||scope,p_title:title.value.trim(),p_body:body.value.trim(),p_links:urls});closeModal();noticeTab="all";noticePageNo=1;render();toast("공지를 저장했어요.");
+   await internalRpc("portal_notice_save_pinned",{p_id:n?.id||null,p_scope:n?.scope||scope,p_title:title.value.trim(),p_body:body.value.trim(),p_links:urls,p_pin_style:pinStyle.value});closeModal();noticeTab="all";noticePageNo=1;render();toast("공지를 저장했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},el("div",{class:"internal-visibility"},el("strong",{},scope==="all"?"전체 위원 공개":team(me.team_id)+" 전용"),el("p",{class:"meta"},scope==="all"?"모든 활성 위원이 볼 수 있어요.":"소속 팀 위원 및 위원장·부위원장만 열람할 수 있어요.")),field("제목",title),field("내용",body),field("관련 링크 · 선택 (한 줄에 하나)",links),err,save,btn("취소",closeModal)));
+ }},el("div",{class:"internal-visibility"},el("strong",{},scope==="all"?"전체 위원 공개":team(me.team_id)+" 전용"),el("p",{class:"meta"},scope==="all"?"모든 활성 위원이 볼 수 있어요.":"소속 팀 위원 및 위원장·부위원장만 열람할 수 있어요.")),field("제목",title),field("내용",body),field("상단 고정 · 강조 배경색",pinStyle),field("관련 링크 · 선택 (한 줄에 하나)",links),err,save,btn("취소",closeModal)));
 }
+const attendanceStateLabels={present:"출석",late:"지각",excused:"사유 결석",absent:"미출석",waiting:"미인증"};
+const attendanceStateClass={present:"done",late:"review",excused:"doing",absent:"cancelled",waiting:"todo"};
+const attendanceCanStart=()=>attTab==="full"?seesAllTeams():attendanceManager();
+let attSummaryRows=[],attSummaryQuery="",attSummaryTeam="";
 function attendancePage(main){
- header(main,"출석","실제 회의에 참석한 뒤 진행자가 안내하는 4자리 숫자를 입력하세요.",attendanceManager()?[btn("+ 출석 시작",()=>attendanceStartForm(),"btn primary")]:[]);
+ header(main,"출석","회의 출석과 출석률을 확인하고 관리하세요.",attTab!=="summary"&&attendanceCanStart()?[btn("+ 출석 시작",()=>attendanceStartForm(),"btn primary")]:[]);
+ main.append(internalTabs([["team","팀회의"],["full","전체회의"],["summary","종합"]],attTab,id=>{attTab=id;attPageNo=1;render();}));
  const panel=el("section",{class:"panel section internal-panel"},el("p",{class:"meta"},"출석 현황을 불러오는 중이에요."));main.append(panel);
- run(async()=>{try{const rows=await internalRpc("portal_attendance_list");if(!panel.isConnected)return;attRows=rows||[];drawAttendance(panel);}catch(e){if(panel.isConnected)panel.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render()));}});
+ run(async()=>{try{if(attTab==="summary"){const rows=await internalRpc("portal_attendance_summary");if(!panel.isConnected)return;attSummaryRows=rows||[];drawAttendanceSummary(panel);}else{const rows=await internalRpc("portal_attendance_list");if(!panel.isConnected)return;attRows=rows||[];drawAttendance(panel);}}catch(e){if(panel.isConnected)panel.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render()));}});
 }
-function attendanceStatus(n){return n.checked_at?["출석 완료","done"]:attendanceOpen(n)?[n.eligible?"인증 가능":"진행 중","doing"]:["종료","cancelled"];}
+function attendanceStatus(n){
+ if(n.eligible)return [attendanceStateLabels[n.status]||(n.checked_at?"출석":attendanceOpen(n)?"미인증":"미출석"),attendanceStateClass[n.status]||(n.checked_at?"done":attendanceOpen(n)?"todo":"cancelled")];
+ return attendanceOpen(n)?["진행 중","doing"]:["종료","cancelled"];
+}
 function attendanceCard(n){
  const [label,cls]=attendanceStatus(n),active=attendanceOpen(n);
  return el("article",{class:"attendance-card"+(active?" open":"")},
-  el("div",{class:"row between"},el("span",{class:"pill "+(n.scope==="all"?"doing":"")},attScopeLabel(n)),el("span",{class:"pill "+cls},label)),el("h3",{},n.title),el("p",{class:"meta"},"시작 "+fmt(n.started_at)+" · "+(active?"인증 마감 "+fmt(n.expires_at):"종료 "+fmt(n.closed_at||n.expires_at))),n.checked_at?el("p",{class:"att-confirmed"},"✓ "+fmt(n.checked_at)+" 출석 완료"):null,
-  el("div",{class:"actions"},active&&n.eligible&&!n.checked_at?btn("4자리 코드 입력",()=>attendanceCheckForm(n),"btn primary"):null,n.manage?btn(active?"인증 코드 · 출석 명단":"출석 명단 보기",()=>run(()=>attendanceDetails(n.id)),"btn"):null));
+  el("div",{class:"row between"},el("span",{class:"pill "+(n.scope==="all"?"doing":"")},attScopeLabel(n)),el("span",{class:"pill "+cls},label)),el("h3",{},n.title),el("p",{class:"meta"},"시작 "+fmt(n.started_at)+" · "+(active?"인증 마감 "+fmt(n.expires_at):"종료 "+fmt(n.closed_at||n.expires_at))),
+  n.checked_at?el("p",{class:"att-confirmed"},"최초 인증 · "+fmt(n.checked_at)):null,n.eligible&&n.reason?el("p",{class:"meta"},"사유 · "+n.reason):null,
+  el("div",{class:"actions"},active&&n.eligible&&!n.checked_at&&(!n.status||n.status==="waiting")?btn("4자리 코드 입력",()=>attendanceCheckForm(n),"btn primary"):null,n.manage?btn(active?"인증 코드 · 출석 명단":"출석 명단 · 상태 변경",()=>run(()=>attendanceDetails(n.id)),"btn"):null));
 }
 function drawAttendance(panel){
- const rows=attRows.filter(n=>attTab==="all"||(attTab==="all-meeting"?"all":attTab)===n.scope),live=rows.filter(attendanceOpen),past=rows.filter(n=>!attendanceOpen(n));
- const total=Math.max(1,Math.ceil(past.length/8));attPageNo=Math.min(attPageNo,total);
- panel.replaceChildren(internalTabs([["all","전체"],["full","전체회의"],["team","팀 정기회의"]].map(([k,l])=>[k==="full"?"all-meeting":k,l]),attTab,id=>{attTab=id;attPageNo=1;drawAttendance(panel);}));
- const visible=attTab==="all-meeting"?attRows.filter(n=>n.scope==="all"):rows;
+ const visible=attRows.filter(n=>n.scope===(attTab==="full"?"all":"team"));
  const openRows=visible.filter(attendanceOpen),closedRows=visible.filter(n=>!attendanceOpen(n)),pages=Math.max(1,Math.ceil(closedRows.length/8));attPageNo=Math.min(attPageNo,pages);
- panel.append(el("div",{class:"row between sectionhead"},el("h2",{},"진행 중인 출석"),el("span",{class:"meta"},openRows.length+"건")),el("div",{class:"attendance-grid"},...(openRows.length?openRows.map(attendanceCard):[el("div",{class:"empty"},"현재 열린 출석이 없어요. 회의 진행자가 출석을 시작한 뒤 새로고침해 주세요.")])),
+ panel.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"진행 중인 "+(attTab==="full"?"전체회의":"팀회의")+" 출석"),el("span",{class:"meta"},openRows.length+"건")),el("div",{class:"attendance-grid"},...(openRows.length?openRows.map(attendanceCard):[el("div",{class:"empty"},"현재 열린 출석이 없어요. 회의 진행자가 출석을 시작한 뒤 새로고침해 주세요.")])),
  el("div",{class:"row between sectionhead att-history-heading"},el("h2",{},"이전 출석 기록"),el("span",{class:"meta"},closedRows.length+"건")),el("div",{class:"attendance-grid"},...(closedRows.length?closedRows.slice((attPageNo-1)*8,attPageNo*8).map(attendanceCard):[el("div",{class:"empty"},"아직 종료된 출석 기록이 없어요.")])),pages>1?cnPager(attPageNo,pages,p=>{attPageNo=p;drawAttendance(panel);}):null);
 }
 function attendanceStartForm(){
- if(!attendanceManager())return;
- const scopes=seesAllTeams()?[["all","전체회의"],["team","팀 정기회의"]]:[["team","팀 정기회의"]];
- const type=select(scopes,scopes[0][0]),options=seesAllTeams()?teams.filter(t=>!["chair","vice"].includes(t.id)).map(t=>[t.id,team(t.id)]):[[me.team_id,team(me.team_id)]];
+ if(!attendanceCanStart())return;
+ const scopes=seesAllTeams()?[["all","전체회의"],["team","팀회의"]]:[["team","팀회의"]];
+ const type=select(scopes,attTab==="full"&&seesAllTeams()?"all":"team"),options=teams.filter(t=>!["chair","vice"].includes(t.id)&&(seesAllTeams()||requestTeamMember(t.id,me.team_id))).map(t=>[t.id,team(t.id)]);
  const target=select(options,seesAllTeams()?options[0]?.[0]:me.team_id),targetField=field("참석 대상 팀",target),title=input("text","",{required:true,maxLength:180,placeholder:"예: 1월 1주차 정기회의"});
  const duration=select([["5","5분"],["10","10분"],["15","15분"]],"10"),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"출석 시작 · 코드 생성");
  const update=()=>{targetField.hidden=type.value==="all";title.placeholder=type.value==="all"?"예: 제1차 전체회의":"예: 1월 1주차 정기회의";};type.addEventListener("change",update);update();
  dialog("회의 출석 시작",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;err.textContent="";
-  try{const id=await internalRpc("portal_attendance_start",{p_scope:type.value,p_team:type.value==="team"?target.value:null,p_title:title.value.trim(),p_minutes:Number(duration.value)});closeModal();attTab="all";render();await attendanceDetails(id);}
+  try{const id=await internalRpc("portal_attendance_start",{p_scope:type.value,p_team:type.value==="team"?target.value:null,p_title:title.value.trim(),p_minutes:Number(duration.value)});closeModal();attTab=type.value==="all"?"full":"team";render();await attendanceDetails(id);}
   catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("회의 구분",type),targetField,field("회의명",title),field("인증 시간",duration),el("div",{class:"internal-visibility"},el("strong",{},"실제 회의 중에만 시작해 주세요."),el("p",{class:"meta"},"시작하면 무작위 4자리 숫자가 생성됩니다. 현장에서 참석자에게 안내하고, 원하는 때 출석을 종료할 수 있어요.")),err,save,btn("닫기",closeModal)));
+ }},field("회의 구분",type),targetField,field("회의명",title),field("인증 시간",duration),el("div",{class:"internal-visibility"},el("strong",{},"실제 회의 중에만 시작해 주세요."),el("p",{class:"meta"},"전체회의는 위원장·부위원장만, 팀회의는 위원장단과 해당 팀장·부팀장만 출석을 시작할 수 있어요.")),err,save,btn("닫기",closeModal)));
 }
 function attendanceCheckForm(n){
  const code=input("text","",{inputMode:"numeric",required:true,pattern:"[0-9]{4}",maxLength:4,autocomplete:"off",placeholder:"0000","aria-label":"회의 출석 인증번호"}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"출석 완료하기");
@@ -600,28 +611,57 @@ function attendanceCheckForm(n){
  }},el("strong",{},n.title),el("p",{class:"meta"},attScopeLabel(n)+" · "+fmt(n.expires_at)+"까지"),el("p",{},"진행자가 안내한 출석 코드를 입력해 주세요."),code,err,save,btn("닫기",closeModal)));
 }
 async function attendanceDetails(id){
- const n=await internalRpc("portal_attendance_detail",{p_id:id}),active=attendanceOpen(n),present=n.roster.filter(r=>r.checked_at),absent=n.roster.filter(r=>!r.checked_at);
- const roster=el("div",{class:"att-roster"},...n.roster.map(r=>el("div",{class:"att-person"},el("div",{},el("strong",{},r.name),el("p",{class:"meta"},team(r.team_id))),el("div",{class:"att-person-status"},el("span",{class:"pill "+(r.checked_at?"done":"cancelled")},r.checked_at?"출석":"미출석"),r.checked_at?el("span",{class:"meta"},fmt(r.checked_at)):null))));
+ const n=await internalRpc("portal_attendance_detail",{p_id:id}),active=attendanceOpen(n);
+ const count=status=>n.roster.filter(r=>r.status===status).length;
+ const roster=el("div",{class:"att-roster"},...n.roster.map(r=>el("div",{class:"att-person"},el("div",{class:"att-person-info"},el("strong",{},r.name),el("p",{class:"meta"},team(r.team_id)),r.reason?el("p",{class:"meta detailtext"},"사유 · "+r.reason):null,r.adjusted_at?el("p",{class:"meta"},"정정 "+fmt(r.adjusted_at)+" · "+member(r.adjusted_by)):null),el("div",{class:"att-person-status"},el("span",{class:"pill "+(attendanceStateClass[r.status]||"todo")},attendanceStateLabels[r.status]||"미인증"),r.checked_at?el("span",{class:"meta"},"인증 "+fmt(r.checked_at)):null,!active?btn("상태 변경",()=>attendanceAdjustForm(n,r),"btn small"):null))));
+ const stats=[[n.roster.length,"대상"],[count("present"),"출석"],[count("late"),"지각"],[count("excused"),"사유 결석"],[count(active?"waiting":"absent"),active?"미인증":"미출석"]];
  const body=el("div",{class:"form attendance-detail"},el("strong",{},n.title),el("p",{class:"meta"},attScopeLabel(n)+" · "+fmt(n.started_at)),
-  active?el("div",{class:"attendance-code-box"},el("p",{},"회의 참석자에게 안내할 4자리 코드"),el("div",{class:"attendance-code","aria-label":"출석 인증 코드"},n.code),el("p",{class:"meta"},fmt(n.expires_at)+"까지 · 관리자 전용")):el("div",{class:"internal-visibility"},el("strong",{},"출석 인증 종료"),el("p",{class:"meta"},fmt(n.closed_at||n.expires_at))),
-  el("div",{class:"att-summary"},...[[n.roster.length,"대상"],[present.length,"출석"],[absent.length,"미출석"]].map(([count,label])=>el("div",{},el("strong",{},count),el("span",{class:"meta"},label)))),
+  active?el("div",{class:"attendance-code-box"},el("p",{},"회의 참석자에게 안내할 4자리 코드"),el("div",{class:"attendance-code","aria-label":"출석 인증 코드"},n.code),el("p",{class:"meta"},fmt(n.expires_at)+"까지 · 관리자 전용")):el("div",{class:"internal-visibility"},el("strong",{},"출석 인증 종료"),el("p",{class:"meta"},fmt(n.closed_at||n.expires_at)+" · 출석 상태 정정 가능")),
+  el("div",{class:"att-summary att-summary-five"},...stats.map(([num,label])=>el("div",{},el("strong",{},num),el("span",{class:"meta"},label)))),
   el("div",{class:"actions"},btn("↻ 명단 새로고침",()=>run(()=>attendanceDetails(id)),"btn"),active?btn("출석 종료",()=>attendanceCloseConfirm(n),"btn danger"):null),el("h3",{},"출석 명단"),roster);
  dialog("출석 관리",body);
 }
-function attendanceCloseConfirm(n){
- dialog("출석 종료",el("div",{class:"form"},el("strong",{},n.title),el("p",{},"종료하면 이 코드로 더 이상 출석할 수 없어요. 현재 출석 기록은 유지됩니다."),btn("출석 종료하기",()=>run(async()=>{await internalRpc("portal_attendance_close",{p_id:n.id});closeModal();render();await attendanceDetails(n.id);toast("출석을 종료했어요.");}),"btn danger"),btn("계속 진행",()=>run(()=>attendanceDetails(n.id)))));
+function attendanceAdjustForm(n,r){
+ const status=select([["present","출석"],["late","지각"],["excused","사유 결석"],["absent","미출석"]],r.status==="waiting"?"absent":r.status||"absent");
+ const reason=el("textarea",{value:r.reason||"",maxLength:1000,rows:4,placeholder:"예: 수업 일정, 질병, 공결 등"}),hint=el("p",{class:"meta"}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"출석 상태 저장");
+ const update=()=>{reason.required=status.value==="excused";hint.textContent=status.value==="excused"?"사유 결석의 사유는 필수입니다.":"필요한 경우 정정 사유를 남겨 주세요.";};status.addEventListener("change",update);update();
+ dialog("출석 상태 정정",el("form",{class:"form",onsubmit:async e=>{e.preventDefault();save.disabled=true;err.textContent="";try{if(status.value==="excused"&&!reason.value.trim())throw Error("사유 결석 사유를 입력해 주세요.");await internalRpc("portal_attendance_adjust",{p_id:n.id,p_member:r.member_id,p_status:status.value,p_reason:reason.value.trim()});toast("출석 상태를 수정했어요.");closeModal();render();await attendanceDetails(n.id);}catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}}},
+ el("div",{class:"internal-visibility"},el("strong",{},r.name+" · "+team(r.team_id)),el("p",{class:"meta"},n.title+(r.checked_at?" · 최초 인증 "+fmt(r.checked_at):" · 최초 인증 없음"))),
+ field("출석 상태",status),field("정정·결석 사유",reason),hint,err,save,btn("돌아가기",()=>run(()=>attendanceDetails(n.id)))));
 }
+function attendanceCloseConfirm(n){
+ dialog("출석 종료",el("div",{class:"form"},el("strong",{},n.title),el("p",{},"종료하면 이 코드로 더 이상 출석할 수 없어요. 이후 지각·사유 결석 등 출석 상태를 정정할 수 있습니다."),btn("출석 종료하기",()=>run(async()=>{await internalRpc("portal_attendance_close",{p_id:n.id});closeModal();render();await attendanceDetails(n.id);toast("출석을 종료했어요.");}),"btn danger"),btn("계속 진행",()=>run(()=>attendanceDetails(n.id)))));
+}
+const attendancePercent=s=>s?.rate==null?"—":Number(s.rate).toFixed(1).replace(/\.0$/,"")+"%";
+function attStatsCard(title,s){
+ return el("div",{class:"att-rate-card"},el("span",{class:"meta"},title),el("strong",{class:"att-rate"},attendancePercent(s)),
+  el("div",{class:"att-rate-track"},el("span",{style:{width:(s?.rate??0)+"%"}})),
+  el("p",{class:"meta"},s?.eligible?String((s.present||0)+(s.late||0))+" / "+s.eligible+"회": "집계할 회의 없음"),
+  el("div",{class:"att-count-line"},...[[s?.present||0,"출석"],[s?.late||0,"지각"],[s?.excused||0,"사유 결석"],[s?.absent||0,"미출석"]].map(([v,k])=>el("span",{},k+" "+v))));
+}
+function drawAttendanceSummary(panel){
+ const mine=attSummaryRows.find(r=>r.own),others=attSummaryRows.filter(r=>!r.own);
+ panel.replaceChildren(el("h2",{},"내 출석률"),el("p",{class:"meta"},"종료된 회의 기준 · 지각은 출석에 포함, 사유 결석은 분모에서 제외"),
+  el("div",{class:"att-rate-grid"},attStatsCard("팀회의 출석률",mine?.team),attStatsCard("전체회의 출석률",mine?.full)));
+ if(!others.length)return;
+ const visible=others.filter(r=>(!attSummaryTeam||teamFilterMatches(r.team_id,attSummaryTeam))&&(!attSummaryQuery||[r.name,team(r.team_id),jobLabel(r.job_title)].join(" ").toLowerCase().includes(attSummaryQuery.toLowerCase())));
+ const search=input("search",attSummaryQuery,{placeholder:"위원 이름 또는 소속 검색","aria-label":"위원 검색"}),filters=el("form",{class:"cn-search",onsubmit:e=>{e.preventDefault();attSummaryQuery=search.value.trim();drawAttendanceSummary(panel);}},search,el("button",{type:"submit",class:"btn small"},"검색"));
+ const teamChoices=teamOptions().filter(([id])=>others.some(r=>teamFilterMatches(r.team_id,id)));
+ panel.append(el("div",{class:"row between sectionhead att-history-heading"},el("h2",{},seesAllTeams()?"전체 위원 출석률":"소속 팀 출석률"),el("span",{class:"meta"},visible.length+"명")),el("div",{class:"cn-filter-row"},select([["","모든 소속"],...teamChoices],attSummaryTeam,{onchange:e=>{attSummaryTeam=e.target.value;drawAttendanceSummary(panel);}}),filters),
+  el("div",{class:"att-report-list"},...(visible.length?visible.map(r=>el("div",{class:"att-report-row"},el("div",{class:"att-report-name"},el("strong",{},r.name),el("span",{class:"meta"},team(r.team_id)+" · "+jobLabel(r.job_title))),el("div",{class:"att-report-rates"},attStatsCard("팀회의",r.team),r.full?attStatsCard("전체회의",r.full):null))):[el("p",{class:"empty"},"검색 결과가 없어요.")])));
+}
+
 function taskPage(main){
  if(!leadershipTaskRole(me))taskMode="team";
  const leader=taskMode==="leaders";
  header(main,"팀별 업무",leader?"위원장·부위원장·팀장만 볼 수 있는 비공개 업무입니다.":"우리 팀의 담당 업무와 진행 상황을 확인하세요.",[btn(leader?"+ 팀장단 업무 등록":"+ 업무 등록",()=>editForm(null,"task","",leader),"btn primary")]);
- if(leadershipTaskRole(me))main.append(internalTabs([["team","팀별 업무"],["leaders","팀장단 🔒"]],taskMode,id=>{taskMode=id;filterTeam="";filterStatus="";render();}));
+ if(leadershipTaskRole(me))main.append(internalTabs([["team","팀별 업무"],["leaders","팀장단 🔒"]],taskMode,id=>{taskMode=id;filterTeam="";filterStatus="";leadAssigneeFilter="";render();}));
  if(!leader&&ownParent())main.append(el("div",{class:"internal-visibility task-private"},el("strong",{},team(ownParent())+" 전체 소속"),el("p",{class:"meta"},"내 파트 업무와 홍보디자인팀 공통 업무를 함께 볼 수 있어요. 등록할 때 공통 또는 소속 파트를 선택해 주세요.")));
- if(leader)main.append(el("div",{class:"internal-visibility task-private"},el("strong",{},"🔒 팀장단 전용"),el("p",{class:"meta"},"위원장·부위원장·팀장만 열람할 수 있어요. 일반 팀 업무와 별도로 관리됩니다.")));
+ if(leader)main.append(el("div",{class:"internal-visibility task-private"},el("strong",{},"🔒 팀장단 전용"),el("p",{class:"meta"},"위원장·부위원장·팀장만 열람하고 담당 위원을 직접 지정할 수 있어요. 팀별 업무와 별도로 관리됩니다.")));
  const available=leader||seesAllTeams()?teamOptions():myTeamOptions();
- const ts=select([["","모든 팀"],...available],filterTeam,{onchange:e=>{filterTeam=e.target.value;render();}}),st=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;render();}});
+ const ts=leader?select([["","모든 담당 위원"],...leadershipPeople().map(m=>[m.id,m.name+" · "+jobLabel(m.job_title)+" · "+team(m.team_id)])],leadAssigneeFilter,{onchange:e=>{leadAssigneeFilter=e.target.value;render();}}):select([["","모든 팀"],...available],filterTeam,{onchange:e=>{filterTeam=e.target.value;render();}}),st=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;render();}});
  main.append(el("div",{class:"filters"},ts,st));
- const rs=records.filter(r=>r.kind==="task"&&isLeadershipTask(r)===leader&&teamFilterMatches(r.team_id,filterTeam)&&(!filterStatus||r.status===filterStatus)).reverse();
+ const rs=records.filter(r=>r.kind==="task"&&isLeadershipTask(r)===leader&&(leader?(!leadAssigneeFilter||r.assignee_id===leadAssigneeFilter):teamFilterMatches(r.team_id,filterTeam))&&(!filterStatus||r.status===filterStatus)).reverse();
  main.append(cards(rs));
 }
 
@@ -1026,10 +1066,11 @@ function editForm(r=null,kind="task",day="",leadership=false){
  const title=input("text",r?.title||"",{required:true,maxLength:180,disabled:targetOnly,placeholder:kinds[kind]+" 제목"});
  const desc=el("textarea",{value:r?.description||"",maxLength:10000,disabled:targetOnly,placeholder:"내용과 필요한 정보를 적어 주세요."});
  const createTeamOptions=kind==="task"&&!isAdmin()&&!r?myTeamOptions():teamOptions();
- const chosenTaskTeam=kind==="task"&&filterTeam&&createTeamOptions.some(([id])=>id===filterTeam)?filterTeam:me.team_id;
+ const chosenTaskTeam=!leadTask&&kind==="task"&&filterTeam&&createTeamOptions.some(([id])=>id===filterTeam)?filterTeam:me.team_id;
  const teamSel=select(createTeamOptions,r?.team_id||chosenTaskTeam,{disabled:!!r||(!isAdmin()&&(kind!=="task"||createTeamOptions.length<=1))});
  const target=select([["","요청받을 팀 선택"],...teams.filter(t=>t.unit_type!=="leadership").map(t=>[t.id,team(t.id)])],r?.target_team_id||"",{required:kind==="request",disabled:!!r});
  const assignee=select([["","미지정"],...members.filter(m=>memberAvailable(m)).map(m=>[m.id,m.name+" · "+team(m.team_id)+" · "+jobLabel(m.job_title)])],r?.assignee_id||"");
+ const leadAssignee=select([["","담당 위원을 선택해 주세요"],...leadershipPeople().map(m=>[m.id,m.name+" · "+jobLabel(m.job_title)+" · "+team(m.team_id)])],r?.assignee_id||me.id,{required:leadTask,disabled:!!r&&!seesAllTeams()&&r.created_by!==me.id});
  const statusOptions=kind==="task"?Object.entries(statuses).filter(([id])=>["todo","doing","cancelled",r?.status].includes(id)):Object.entries(timed?calendarStatuses:statuses);
  const status=select(statusOptions,timed&&r?.status==="review"?"doing":r?.status||"todo",{disabled:kind==="task"&&["review","done"].includes(r?.status)});
  const defaultScope=page==="calendar"?(calendarScope==="overview"?"all":calendarScope):(["chair","vice"].includes(me.team_id)?"all":me.team_id);
@@ -1103,6 +1144,7 @@ function editForm(r=null,kind="task",day="",leadership=false){
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();err.textContent="";save.disabled=true;
   try{
+   if(leadTask&&!leadAssignee.value)throw Error("담당 위원을 선택해 주세요.");
    if(kind==="request"&&!r&&requestTeamMember(teamSel.value,target.value))throw Error("요청받을 팀은 소속 팀과 달라야 해요.");
    if(timed&&(!start.value||!end.value||end.value<=start.value))throw Error("종료 시간을 시작 시간보다 늦게 지정해 주세요.");
    if(kind==="room"&&new Date(end.value)-new Date(start.value)>86400000)throw Error("위원회실은 한 번에 24시간까지 예약할 수 있어요.");
@@ -1110,13 +1152,13 @@ function editForm(r=null,kind="task",day="",leadership=false){
    const resourceLinks=resources.values().map(cleanUrl),resultLinks=results.values().map(cleanUrl);
    let data=targetOnly?{status:status.value,result_url:resultLinks[0]||null,result_links:resultLinks}:{
     title:title.value.trim(),description:desc.value.trim(),status:status.value,priority:priority.value,
-    progress:status.value==="done"?100:(r?.progress||0),assignee_id:kind==="task"?(selectedMemberTags()[0]||null):kind==="request"?(r?.assignee_id||null):(assignee.value||null),due_on:workflow?(due.value||null):null,
+    progress:status.value==="done"?100:(r?.progress||0),assignee_id:kind==="task"?(leadTask?leadAssignee.value:(selectedMemberTags()[0]||null)):kind==="request"?(r?.assignee_id||null):(assignee.value||null),due_on:workflow?(due.value||null):null,
     start_at:timed?iso(start.value):null,end_at:timed?iso(end.value):null,
     location:timed?(loc.value.trim()||(kind==="room"?"위원회실":"")):"",
     resource_url:resourceLinks[0]||null,result_url:resultLinks[0]||null,resource_links:resourceLinks,result_links:resultLinks
    };
    if(kind==="task"){data.tagged_member_ids=selectedMemberTags();if(!r&&leadTask)data.calendar_scope="leaders";}
-   if(!r)Object.assign(data,{kind,team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
+   if(!r)Object.assign(data,{kind,team_id:leadTask?me.team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
    if(timed)data.calendar_scope=scope.value;
    if(kind==="meeting")data.meeting_team_ids=[...tagChecks].filter(([,check])=>check.checked).map(([id])=>id);
    if(kind==="meeting"&&!seesAllTeams()&&scope.value!=="leaders"&&!hasMyMeetingTag(data))throw Error("본인 팀이나 소속 홍보·디자인팀을 대상 팀에 포함해 주세요.");
@@ -1126,7 +1168,7 @@ function editForm(r=null,kind="task",day="",leadership=false){
    const {error}=r?await db.from("portal_records").update(data).eq("id",r.id):await db.from("portal_records").insert(data);
    if(error)throw error;closeModal();await loadData();render();toast("저장했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("제목",title),field("내용",desc),field("담당 팀",teamSel),
+ }},field("제목",title),field("내용",desc),leadTask?field("담당 위원 · 위원장/부위원장/팀장",leadAssignee):field("담당 팀",teamSel),
  timed?field("표시할 캘린더",scope):null,kind==="meeting"?tagField:null,timed?colorField:null,
  kind==="request"?field("요청받을 팀",target):null,
  timed?el("div",{class:"formrow"},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end)):null,
@@ -1153,14 +1195,14 @@ async function details(r){
  if(r.kind==="room")return roomDetails(r.id);
  const body=el("div",{class:"form"});
  body.append(el("div",{class:"row"},el("span",{class:"pill "+r.kind},isLeadershipTask(r)?"팀장단 업무":kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
-  el("p",{class:"meta"},timedKind(r.kind)?scopeLabel(recordScope(r)):team(r.team_id)+(r.target_team_id?" → "+team(r.target_team_id):"")),
+  el("p",{class:"meta"},timedKind(r.kind)?scopeLabel(recordScope(r)):isLeadershipTask(r)?"등록 · "+member(r.created_by)+" / 담당 · "+member(r.assignee_id):team(r.team_id)+(r.target_team_id?" → "+team(r.target_team_id):"")),
   r.kind==="request"?el("p",{class:"internal-visibility"},"요청 팀 · "+team(r.team_id)+" / 요청자 · "+member(r.created_by)):null,
   el("h3",{},r.title),el("p",{class:"detailtext"},r.description||"설명이 없어요."),
   el("p",{class:"meta"},r.start_at?fmt(r.start_at)+" ~ "+fmt(r.end_at):r.due_on?"마감 "+r.due_on:""),
   el("p",{class:"meta"},r.location||"",r.assignee_id?" · 담당 "+member(r.assignee_id):""),
   ...recordLinks(r,"resource_links","resource_url").map((url,i)=>safeLink("관련 자료 "+(i+1)+" 열기",url)).filter(Boolean),
   ...recordLinks(r,"result_links","result_url").map((url,i)=>safeLink("결과물 "+(i+1)+" 열기",url)).filter(Boolean));
- const canEdit=r.kind==="schedule"?canManageCalendar():(isAdmin()||r.team_id===me.team_id||(r.kind==="task"&&requestTeamMember(me.team_id,r.team_id))||(r.kind==="request"&&requestTeamMember(me.team_id,r.target_team_id)));
+ const canEdit=isLeadershipTask(r)?canEditLeadership(r):r.kind==="schedule"?canManageCalendar():(isAdmin()||r.team_id===me.team_id||(r.kind==="task"&&requestTeamMember(me.team_id,r.team_id))||(r.kind==="request"&&requestTeamMember(me.team_id,r.target_team_id)));
  if(canEdit)body.append(btn("항목 수정",()=>editForm(r,r.kind)));
  if(r.kind==="request"&&r.target_team_id&&!["done","cancelled"].includes(r.status)){
   const onTeam=requestTeamMember(me.team_id,r.target_team_id);
@@ -1175,9 +1217,9 @@ async function details(r){
  if(r.kind==="task"){
   const ids=[...new Set([...(r.tagged_member_ids||[]),...(r.assignee_id?[r.assignee_id]:[])])];
   if(ids.length)body.append(el("p",{class:"meta"},"태그된 위원 · "+ids.map(member).join(", ")));
-  if(["todo","doing"].includes(r.status)&&(requestTeamMember(me.team_id,r.team_id)||isAdmin()))
+  if(["todo","doing"].includes(r.status)&&(isLeadershipTask(r)?canEditLeadership(r):requestTeamMember(me.team_id,r.team_id)||isAdmin()))
    body.append(btn("팀장에게 검토 요청",()=>run(()=>changeTaskReview(r,"review")),"btn primary"));
-  if(r.status==="review"&&isTeamReviewer(r)){
+  if(r.status==="review"&&(isLeadershipTask(r)?seesAllTeams()||r.created_by===me.id:isTeamReviewer(r))){
    body.append(btn("검토 완료",()=>run(()=>changeTaskReview(r,"done")),"btn primary"),
     btn("수정 요청",()=>run(()=>changeTaskReview(r,"doing")),"btn"));
   }

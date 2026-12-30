@@ -483,3 +483,21 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .promotion-subgroup{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
 .promotion-subgroup h3{font-size:1rem;margin:0;color:var(--dark)}
 .promotion-subgroup .sectionhead{margin-bottom:10px}
+
+/* Highlight pinned notices without obscuring the title or date. */
+.pinned-notice-list{display:grid;gap:9px;margin-bottom:16px}
+.internal-notice-item.pinned{border:1px solid;border-radius:12px;padding:14px}
+.pin-yellow,.internal-notice-item.pin-yellow:hover{background:#fff0aa;color:#624008;border-color:#e6bc47!important}
+.pin-red,.internal-notice-item.pin-red:hover{background:#ffe0e0;color:#7e1d25;border-color:#e9a0a3!important}
+.notice-pin-mark{font-size:.75rem;font-weight:800;white-space:nowrap}
+.notice-pin-label{border:1px solid;border-radius:9px;padding:9px 12px;font-size:.83rem;font-weight:700}
+.att-summary-five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.att-person-info{min-width:0;overflow-wrap:anywhere}.att-person-status{max-width:44%}
+.att-rate-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:13px}
+.att-rate-card{display:grid;gap:8px;padding:14px;border:1px solid #dce9df;border-radius:12px;background:#f6faf7;min-width:0}
+.att-rate{font-size:1.85rem;line-height:1.05;color:#175b38;font-variant-numeric:tabular-nums}
+.att-rate-track{height:6px;background:#dce8df;overflow:hidden;border-radius:6px}.att-rate-track span{display:block;height:100%;background:#4e9b73;border-radius:6px}
+.att-rate-card p{margin:0}.att-count-line{display:flex;flex-wrap:wrap;gap:4px 8px;color:#53695a;font-size:.73rem}
+.att-report-list{display:grid;gap:10px}.att-report-row{display:grid;grid-template-columns:minmax(115px,1fr) minmax(0,3fr);gap:13px;align-items:center;border:1px solid var(--line);border-radius:13px;padding:12px}
+.att-report-name{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}.att-report-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}.att-report-rates .att-rate-card{padding:10px}.att-report-rates .att-rate{font-size:1.38rem}
+@media(max-width:640px){.att-summary-five{grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.att-summary-five>div{padding:9px 2px}.att-summary-five .meta{font-size:.64rem;line-height:1.15}.att-report-row{grid-template-columns:minmax(0,1fr);gap:9px}.att-rate-grid{gap:7px}.att-rate-card{padding:10px}.att-rate{font-size:1.55rem}.att-count-line{font-size:.68rem}.internal-notice-item.pinned{padding:11px}}
