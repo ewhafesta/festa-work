@@ -127,7 +127,8 @@ function login(message=""){
   catch(e){err.textContent=/invalid login credentials/i.test(e.message)?"아이디 또는 비밀번호를 확인해 주세요.":errorText(e);}
   finally{submit.disabled=false;}
  }},field("아이디",id),field("비밀번호",pw),el("label",{class:"checkfield"},keep,"로그인 유지"),err,submit);
- app.replaceChildren(el("main",{class:"login"},el("section",{class:"loginbox"},el("div",{class:"brandmark"},el("img",{src:"icon-192.png",alt:"EFWork 로고"})),el("h1",{},"축제준비위원회 업무공간"),el("p",{class:"muted"},"이화 축제준비위원회 위원 전용입니다."),form,btn("EFWork 앱 설치",installApp,"btn install"),el("p",{class:"meta",style:{marginTop:"16px"}},"계정이 필요하거나 비밀번호를 잊었다면 위원회 관리자에게 문의해 주세요."))));
+ app.replaceChildren(el("main",{class:"login"},el("div",{class:"login-layout"},el("section",{class:"login-visual"},
+  el("div",{class:"eyebrow"},"EWHA FESTA WORKSPACE"),el("h1",{},"EFWork"),el("p",{},"축제준비위원회의 일정과 업무를 한곳에서"),el("div",{class:"login-art"},art("hero"))),el("section",{class:"loginbox"},el("div",{class:"brandmark"},el("img",{src:"icon-192.png",alt:"EFWork 로고"})),el("h1",{},"축제준비위원회 업무공간"),el("p",{class:"muted"},"이화 축제준비위원회 위원 전용입니다."),form,btn("EFWork 앱 설치",installApp,"btn install"),el("p",{class:"meta",style:{marginTop:"16px"}},"계정이 필요하거나 비밀번호를 잊었다면 위원회 관리자에게 문의해 주세요.")))));
 }
 async function signout(){await run(async()=>{let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
 async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}

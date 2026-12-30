@@ -205,3 +205,20 @@ dialog::backdrop{background:#25294478}
  #toast{bottom:calc(78px + env(safe-area-inset-bottom));right:12px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+.more-menu{display:grid;gap:8px}
+.welcome+.section+.grid{margin-top:clamp(22px,3vw,38px)}
+.login-layout{width:min(100%,950px);display:grid;grid-template-columns:1fr minmax(320px,420px);gap:18px;align-items:stretch}
+.login-layout .loginbox{width:100%;align-self:center}
+.login-visual{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;min-height:390px;padding:clamp(24px,4vw,44px);border-radius:28px;background:linear-gradient(130deg,#e5c9f0,#a9bafa)}
+.login-visual h1{font-size:clamp(3rem,7vw,5rem)}
+.login-visual p{margin-top:8px;color:#414767}
+.login-art{width:100%;max-width:390px;margin:12px auto 0}
+@media(max-width:760px){
+ .login{padding:16px;align-items:start}
+ .login-layout{grid-template-columns:1fr;gap:12px}
+ .login-visual{min-height:0;padding:17px 20px;border-radius:20px}
+ .login-visual h1{font-size:2rem}
+ .login-visual p{font-size:.85rem}
+ .login-art{position:absolute;right:5px;top:4px;width:100px;opacity:.65;margin:0;pointer-events:none}
+ .login-visual .eyebrow{font-size:.6rem;margin-bottom:3px}
+}
