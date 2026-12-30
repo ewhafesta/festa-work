@@ -768,3 +768,23 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
  .org-status{font-size:.69rem;padding:2px 5px}
  .org-status-edit{font-size:.7rem;padding:4px 7px}
 }
+
+.task-assignment-board{display:grid;gap:14px}
+.assignment-section{display:grid;gap:10px}
+.assignment-section h2,.assignment-section h3{margin:0}
+.assignment-row{display:grid;gap:6px;border:1px solid var(--line);border-radius:12px;padding:12px;background:#f7fbf7}
+.assignment-title{border:0;background:none;color:#184e32;font:inherit;font-weight:750;text-align:left;padding:0;cursor:pointer;overflow-wrap:anywhere}
+.personal-task-group{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.completed-tasks summary{cursor:pointer;font-weight:750}
+.completed-tasks .grid{margin-top:12px}
+.team-space-layout{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:14px;align-items:start}
+.space-checklist,.space-wall{display:grid;gap:12px;min-width:0}
+.space-checklist h2,.space-wall h2{margin:0}
+.space-add,.space-check-row{display:flex;align-items:center;gap:8px}
+.space-add input,.space-check-row label{flex:1;min-width:0}
+.space-check-row{justify-content:space-between;border-top:1px solid var(--line);padding-top:8px}
+.space-check-row label{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+.space-check-row input:checked+span{text-decoration:line-through;color:#64776b}
+.wall-post{border:1px solid var(--line);border-radius:13px;padding:12px;background:#f5faf5}
+.wall-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}
+@media(max-width:760px){.team-space-layout{grid-template-columns:minmax(0,1fr)}.assignment-row,.wall-post{padding:10px}}
