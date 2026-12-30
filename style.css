@@ -670,3 +670,11 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
  .festival-time-column-title{font-size:.76rem}
  .staff-person-list .staff-person{flex:1 1 130px}
 }
+
+/* Readable program and date columns in the field timetable. */
+.festival-group-grid .festival-time-column-title{background:#dcecdf;text-align:center}
+.festival-group-grid .festival-time-event{padding:4px 7px;line-height:1.25;align-content:center}
+.festival-group-grid .festival-time-event strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.festival-group-grid .festival-time-event small{white-space:nowrap;text-overflow:ellipsis}
+.festival-group-grid .staff-event{background:#d1e9d7;border-color:#73a981}
+.onsite-code-result strong{letter-spacing:.22em;font-size:2rem}
