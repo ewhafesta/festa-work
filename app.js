@@ -834,7 +834,10 @@ function festivalSteps(steps){
 async function festivalInfoPage(main){
  const category=festivalCategory;
  const addLabel=category==="staff"||category==="shifts"?"+ 스태프 배치": "+ 정보 등록";
- header(main,"축제 정보","축제 현장에서 필요한 자료와 운영 현황을 모아 확인하세요.",canManageReference()?[btn(addLabel,()=>category==="staff"||category==="shifts"?festivalStaffForm():editFestivalInfo(null,category),"btn primary")]:[]);
+ header(main,"축제 정보","축제 현장에서 필요한 자료와 운영 현황을 모아 확인하세요.",[
+  ...(category==="shifts"&&canManageReference()?[btn("현장 코드·장소 관리",festivalSiteDialog)]:[]),
+  ...(canManageReference()&&category!=="shifts"?[btn(addLabel,()=>category==="staff"?festivalStaffForm():editFestivalInfo(null,category),"btn primary")]:[])
+ ]);
  main.append(el("nav",{class:"festival-tabs","aria-label":"축제 정보 분류"},...festivalCategories.map(([id,label])=>btn(label,()=>festivalGo(id),"scope-button "+(category===id?"selected":"")))));
  main.append(el("div",{class:"festival-intro"},el("h2",{},festivalCategoryName(category)),el("p",{class:"meta"},festivalHints[category])));
  const list=el("div",{class:"festival-info-list"});main.append(list);
@@ -853,7 +856,7 @@ async function festivalInfoPage(main){
   let rows=data||[];
   if(category==="timetable")rows=rows.filter(r=>(r.audience_scope||"all")===festivalScope);
   if(!rows.length){list.append(festivalEmpty(canManageReference()?"아직 등록된 정보가 없어요. 위에서 정보를 등록해 주세요.":"아직 등록된 정보가 없어요."));return;}
-  if(category==="manual"&&festivalManualId){
+  if(["manual","rain"].includes(category)&&festivalManualId){
    const selected=rows.find(r=>r.id===festivalManualId);festivalManualId=null;
    if(selected)list.append(festivalInfoCard(selected,category,true));
    rows=rows.filter(r=>r!==selected);
@@ -866,12 +869,12 @@ function festivalInfoCard(row,category,expanded=false){
  const actions=canManageReference()?el("div",{class:"actions"},btn("수정",()=>editFestivalInfo(row,category),"btn small"),btn("삭제",()=>removeFestivalInfo(row),"btn small danger")):null;
  const card=el("article",{class:"panel festival-info-card"},
   el("div",{class:"row between"},el("div",{class:"row"},row.responsible_team_id?el("span",{class:"pill"},team(row.responsible_team_id)):null,category==="timetable"?el("span",{class:"pill"},festivalScopeLabel(row.audience_scope||"all")):null),actions),
-  el("h2",{},category==="program"&&row.manual_id?btn(row.title,()=>festivalGo("manual",row.manual_id),"festival-title-link"):row.title),
+  el("h2",{},category==="program"?btn(row.title,()=>festivalProgramDetails(row),"festival-title-link"):row.title),
   el("div",{class:"festival-meta-row"},festivalMeta("운영 시간",date),festivalMeta("위치",row.location),festivalMeta("담당 팀",row.responsible_team_id?team(row.responsible_team_id):"")));
  if(category==="program"){
-  const open=()=>festivalGo("manual",row.manual_id);
-  card.append(row.summary?festivalDetailBlock("프로그램 요약",row.summary):el("span",{}),
-   row.manual_id?btn("매뉴얼 보기 →",open,"btn primary"):el("p",{class:"meta"},"연결된 매뉴얼이 없어요."));
+  if(row.summary)card.append(richRender(row.summary));
+  card.append(btn("프로그램 상세 · 매뉴얼·우천 대응 →",()=>festivalProgramDetails(row),"btn primary"));
+  return card;
  }
  if(category==="manual"||category==="rain"){
   const summary=category==="rain"?"상황별 핵심 대응":"현장 요약";
@@ -897,11 +900,12 @@ async function editFestivalInfo(row,category){
  const location=input("text",row?.location||"",{maxLength:200,placeholder:"예: 대강당 1층 로비"});
  const scope=select(festivalScopes,row?.audience_scope||(category==="timetable"?festivalScope:"all"));
  const manual=select([["","연결할 매뉴얼 선택"]],row?.manual_id||"");
+ const rain=select([["","연결할 우천 대응 선택"]],row?.rain_id||"");
  if(category==="program"){
-  const {data,error}=await db.from("portal_festival_info").select("id,title").eq("category","manual").order("title");
+  const {data,error}=await db.from("portal_festival_info").select("id,title,category").in("category",["manual","rain"]).order("title");
   if(error){toast(errorText(error));return;}
-  for(const m of data||[])manual.append(el("option",{value:m.id},m.title));
-  manual.value=row?.manual_id||"";
+  for(const m of data||[])(m.category==="rain"?rain:manual).append(el("option",{value:m.id},m.title));
+  manual.value=row?.manual_id||"";rain.value=row?.rain_id||"";
  }
  const prep=richInput(row?.details?.preparation||"",{maxLength:4000,placeholder:category==="rain"?"예: 강수량 기준, 판단 시각, 결정 담당":"필요한 준비물과 사전 점검"});
  const steps=el("textarea",{value:(row?.details?.steps||[]).join("\n"),rows:5,maxLength:6000,placeholder:"한 줄에 한 단계씩 입력해 주세요."});
@@ -914,7 +918,7 @@ async function editFestivalInfo(row,category){
    if(start.value&&end.value&&end.value<start.value)throw Error("종료 시간이 시작 시간보다 빠를 수 없어요.");
    await assets.ready;
    const payload={category,title:title.value.trim(),content:content.value.trim(),responsible_team_id:teamSelect.value||null,starts_at:start.value?iso(start.value):null,ends_at:end.value?iso(end.value):null,url:assets.urls()[0]||null,sort_order:Number(order.value)||0,updated_by:me.id,updated_at:new Date().toISOString(),
-    summary:structured||category==="program"?summary.value.trim():"",location:["program","timetable"].includes(category)?location.value.trim():"",audience_scope:category==="timetable"?scope.value:"all",manual_id:category==="program"?manual.value||null:null,
+    summary:structured||category==="program"?summary.value.trim():"",location:["program","timetable"].includes(category)?location.value.trim():"",audience_scope:category==="timetable"?scope.value:"all",manual_id:category==="program"?manual.value||null:null,rain_id:category==="program"?rain.value||null:null,
     details:structured?{preparation:prep.value.trim(),steps:steps.value.split("\n").map(x=>x.trim()).filter(Boolean),contacts:contacts.value.trim()}:{}};
    const result=savedId?await db.from("portal_festival_info").update(payload).eq("id",savedId).select("id").single():await db.from("portal_festival_info").insert(payload).select("id").single();
    if(result.error)throw result.error;savedId=result.data.id;await assets.save(savedId);closeModal();render();toast("축제 정보를 저장했어요.");
@@ -922,73 +926,176 @@ async function editFestivalInfo(row,category){
  }},field("제목",title),
   structured||category==="program"?field(category==="rain"?"상황별 핵심 대응":"현장 요약",summary):null,
   ["program","timetable"].includes(category)?el("div",{class:"form"},field("운영 시작 · 한국 시간",start),field("운영 종료 · 한국 시간",end),field("위치",location),field("담당 팀",teamSelect)):field("담당 팀",teamSelect),
-  category==="timetable"?field("일정 범위",scope):null,category==="program"?field("연결할 매뉴얼",manual):null,
+  category==="timetable"?field("일정 범위",scope):null,category==="program"?field("연결할 매뉴얼",manual):null,category==="program"?field("연결할 우천 대응",rain):null,
   structured?field(category==="rain"?"판단 기준":"준비물·사전 점검",prep):null,structured?field("실행 순서 · 한 줄에 하나",steps):null,
   structured?field(category==="rain"?"연락·보고":"주의사항·연락처",contacts):null,
   field(structured?"상세 안내":"내용",content),assets.node,field("표시 순서",order),el("button",{type:"submit",class:"btn primary"},row?"수정 저장":"등록"));
  dialog(row?"축제 정보 수정":festivalCategoryName(category)+" 등록",f);
 }
 async function removeFestivalInfo(row){if(!window.confirm("이 축제 정보를 삭제할까요?"))return;await run(async()=>{const {error}=await db.from("portal_festival_info").delete().eq("id",row.id);if(error)throw error;render();toast("축제 정보를 삭제했어요.");});}
+let staffDate=today(),staffTeam="",staffSite="",festivalSites=[];
+async function loadFestivalSites(){
+ const {data,error}=await db.from("portal_festival_sites").select("*").eq("active",true).order("name");
+ if(error)throw error;festivalSites=data||[];return festivalSites;
+}
+const siteName=id=>festivalSites.find(s=>s.id===id)?.name||"장소 미설정";
+function locateOnsite(){
+ return new Promise((resolve,reject)=>{
+  if(!navigator.geolocation){reject(Error("이 기기는 위치 확인을 지원하지 않아요."));return;}
+  navigator.geolocation.getCurrentPosition(p=>{
+   if(p.coords.accuracy>100){reject(Error("위치 정확도가 낮아요. 야외 또는 창가에서 다시 시도해 주세요."));return;}
+   resolve({lat:p.coords.latitude,lon:p.coords.longitude,accuracy:p.coords.accuracy});
+  },()=>reject(Error("위치 권한을 허용하고 현장 근처에서 다시 시도해 주세요.")),{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+ });
+}
+function festivalDayRows(rows,day){
+ const start=dayStart(day),end=start+86400000;
+ return rows.filter(r=>Date.parse(r.starts_at)<end&&Date.parse(r.ends_at)>start);
+}
+function festivalDayNav(list){
+ const date=input("date",staffDate,{"aria-label":"스태프 근무 날짜"});
+ date.addEventListener("change",()=>{if(date.value){staffDate=date.value;render();}});
+ const move=n=>{staffDate=addDays(staffDate,n);render();};
+ const filter=select([["","전체 팀"],...teams.map(t=>[t.id,team(t.id)])],staffTeam);
+ filter.addEventListener("change",()=>{staffTeam=filter.value;render();});
+ list.append(el("div",{class:"staff-toolbar"},
+  el("div",{class:"staff-date-nav"},btn("‹",()=>move(-1),"btn small"),date,btn("›",()=>move(1),"btn small"),btn("오늘",()=>{staffDate=today();render();},"btn small")),
+  field("팀",filter)));
+}
 async function festivalStaffList(list,category){
- const day=input("date",festivalStaffDay,{"aria-label":"스태프 근무 날짜"});
- const teamFilter=select([["","전체 팀"],...teams.map(t=>[t.id,team(t.id)])],festivalStaffTeam);
- day.addEventListener("change",()=>{festivalStaffDay=day.value;render();});
- teamFilter.addEventListener("change",()=>{festivalStaffTeam=teamFilter.value;render();});
- list.append(el("div",{class:"festival-filters"},field("날짜",day),field("팀",teamFilter),btn("필터 초기화",()=>{festivalStaffDay="";festivalStaffTeam="";render();},"btn small")));
- const result=el("div",{class:"festival-table-wrap"});list.append(result);
+ festivalDayNav(list);
+ const content=el("div",{class:"staff-content"},el("p",{class:"meta"},"근무 정보를 불러오는 중이에요."));list.append(content);
  try{
+  await loadFestivalSites();
   const {data,error}=await db.from("portal_festival_shifts").select("*").order("starts_at").order("staff_name");
-  if(error)throw error;if(!result.isConnected)return;
-  const rows=(data||[]).filter(r=>(!festivalStaffDay||seoulDay(new Date(r.starts_at))===festivalStaffDay)&&(!festivalStaffTeam||requestTeamMember(r.team_id,festivalStaffTeam)));
-  if(!rows.length){result.append(festivalEmpty("조건에 맞는 스태프 배치가 없어요."));return;}
-  const labels=category==="shifts"?["스태프","팀·역할","근무 위치","예정 시간","실제 출퇴근","상태"]:["스태프","팀·역할","근무 위치","예정 시간"];
-  if(canManageReference())labels.push("관리");
-  const table=el("table",{class:"festival-table"},el("thead",{},el("tr",{},...labels.map(l=>el("th",{scope:"col"},l)))));
-  const body=el("tbody",{});
+  if(error)throw error;if(!content.isConnected)return;
+  const rows=festivalDayRows(data||[],staffDate).filter(r=>!staffTeam||requestTeamMember(r.team_id,staffTeam));
+  content.replaceChildren();
+  if(!rows.length){content.append(festivalEmpty("이 날짜에 배치된 스태프가 없어요."));return;}
+  if(category==="staff"){drawStaffTimetable(content,rows);return;}
+  content.append(el("p",{class:"onsite-guide"},"현장에 도착한 뒤 위치 권한을 허용하고 현장 관리자가 발급한 10분 코드로 출퇴근을 기록하세요."));
+  const table=el("table",{class:"festival-table"},el("thead",{},el("tr",{},...["스태프","근무 장소","예정 시간","출퇴근","상태","현장 기록"].map(x=>el("th",{scope:"col"},x)))));
+  const body=el("tbody");
   for(const r of rows){
    const state=r.checked_out_at?"퇴근 완료":r.checked_in_at?"근무 중":"출근 전";
-   const action=async type=>run(async()=>{
-    const stamp=new Date().toISOString();
-    let q=db.from("portal_festival_shifts").update({[type]:stamp,updated_by:me.id}).eq("id",r.id);
-    q=type==="checked_in_at"?q.is("checked_in_at",null):q.not("checked_in_at","is",null).is("checked_out_at",null);
-    const {data,error}=await q.select("id");if(error)throw error;if(!data?.length)throw Error("이미 처리된 근무 기록이에요.");render();toast(type==="checked_in_at"?"출근을 기록했어요.":"퇴근을 기록했어요.");
-   });
-   const controls=el("div",{class:"actions"},
-    category==="shifts"&&!r.checked_in_at?btn("출근 기록",()=>action("checked_in_at"),"btn small primary"):null,
-    category==="shifts"&&r.checked_in_at&&!r.checked_out_at?btn("퇴근 기록",()=>action("checked_out_at"),"btn small primary"):null,
-    btn("수정",()=>festivalStaffForm(r),"btn small"),
-    btn("삭제",()=>{if(window.confirm("이 스태프 배치와 출퇴근 기록을 삭제할까요?"))run(async()=>{const {error}=await db.from("portal_festival_shifts").delete().eq("id",r.id);if(error)throw error;render();toast("배치를 삭제했어요.");});},"btn small danger"));
-   const cells=[el("strong",{},r.staff_name),el("span",{},r.team_id?team(r.team_id):"미지정",r.position? " · "+r.position:""),r.location||"미정",festivalDate(r)];
-   if(category==="shifts")cells.push(el("div",{},"출근 ",r.checked_in_at?fmt(r.checked_in_at):"미기록",el("br"),"퇴근 ",r.checked_out_at?fmt(r.checked_out_at):"미기록"),el("span",{class:"pill "+(r.checked_out_at?"done":r.checked_in_at?"doing":"todo")},state));
-   if(canManageReference())cells.push(controls);
-   body.append(el("tr",{},...cells.map((v,i)=>el("td",{"data-label":labels[i]},v))));
+   const canRecord=r.member_id===me.id||canManageReference();
+   const cells=[el("div",{},el("strong",{},r.staff_name),el("div",{class:"meta"},team(r.team_id))),siteName(r.site_id),
+    festivalDate(r),el("div",{},"출근 ",r.checked_in_at?fmt(r.checked_in_at):"미기록",el("br"),"퇴근 ",r.checked_out_at?fmt(r.checked_out_at):"미기록"),
+    el("span",{class:"pill "+(r.checked_out_at?"done":r.checked_in_at?"doing":"todo")},state),
+    canRecord&&!r.checked_out_at?btn(r.checked_in_at?"현장 퇴근":"현장 출근",()=>festivalCheckDialog(r,r.checked_in_at?"out":"in"),"btn small primary"):el("span",{class:"meta"},"—")];
+   body.append(el("tr",{},...cells.map((v,i)=>el("td",{"data-label":["스태프","근무 장소","예정 시간","출퇴근","상태","현장 기록"][i]},v))));
   }
-  table.append(body);result.append(table);
- }catch(e){if(result.isConnected)result.replaceChildren(el("p",{class:"error"},errorText(e)));}
+  table.append(body);content.append(el("div",{class:"festival-table-wrap"},table));
+ }catch(e){if(content.isConnected)content.replaceChildren(el("p",{class:"error"},errorText(e)));}
 }
-function festivalStaffForm(row=null){
- const name=input("text",row?.staff_name||"",{required:true,maxLength:100});
- const teamSel=select([["","팀 선택"],...teams.map(t=>[t.id,team(t.id)])],row?.team_id||"");
- const position=input("text",row?.position||"",{maxLength:100,placeholder:"예: 입장 안내"});
- const location=input("text",row?.location||"",{maxLength:200});
- const start=input("datetime-local",row?.starts_at?localInput(row.starts_at):"",{required:true});
- const end=input("datetime-local",row?.ends_at?localInput(row.ends_at):"",{required:true});
- const checkIn=input("datetime-local",row?.checked_in_at?localInput(row.checked_in_at):"");
- const checkOut=input("datetime-local",row?.checked_out_at?localInput(row.checked_out_at):"");
- const err=el("p",{class:"error",role:"alert"});
- const f=el("form",{class:"form",onsubmit:async e=>{
-  e.preventDefault();const save=f.querySelector('[type="submit"]');save.disabled=true;err.textContent="";
+function drawStaffTimetable(container,rows){
+ const day=dayStart(staffDate),end=day+86400000;
+ const from=Math.min(9,...rows.map(r=>Math.max(0,Math.floor((Date.parse(r.starts_at)-day)/3600000))));
+ const until=Math.max(18,...rows.map(r=>Math.min(24,Math.ceil((Date.parse(r.ends_at)-day)/3600000))));
+ const hours=Math.max(1,until-from),ticks=Array.from({length:hours+1},(_,i)=>from+i);
+ const grid=el("div",{class:"staff-timeline"});grid.style.setProperty("--hours",String(hours));
+ grid.append(el("div",{class:"staff-timeline-head"},el("div",{class:"staff-sticky"},"스태프 · 팀"),
+  el("div",{class:"staff-time-axis"},...ticks.map((h,i)=>el("span",{style:{left:(i/hours*100)+"%"}},String(h).padStart(2,"0")+":00")))));
+ for(const r of rows){
+  const a=Math.max(day+from*3600000,Date.parse(r.starts_at)),b=Math.min(day+until*3600000,Date.parse(r.ends_at));
+  const left=(a-day-from*3600000)/(hours*3600000)*100,width=(b-a)/(hours*3600000)*100;
+  const bar=el("button",{type:"button",class:"staff-shift-bar",style:{left:left+"%",width:width+"%",backgroundColor:calendarColor(r.team_id)},
+   title:r.staff_name+" · "+festivalDate(r)+" · "+siteName(r.site_id),onclick:()=>festivalShiftDetails(r)},
+   el("strong",{},r.position||"근무"),el("small",{},timeLabel(r.starts_at)+" ~ "+timeLabel(r.ends_at)));
+  grid.append(el("div",{class:"staff-timeline-row"},el("button",{type:"button",class:"staff-sticky staff-name",onclick:()=>festivalShiftDetails(r)},
+   el("strong",{},r.staff_name),el("small",{},team(r.team_id))),el("div",{class:"staff-time-track"},bar)));
+ }
+ container.append(el("p",{class:"meta"},"막대를 누르면 근무 상세를 볼 수 있어요. 시간표는 좌우로 이동할 수 있어요."),
+  el("div",{class:"staff-scroll",tabIndex:0,"aria-label":"날짜별 스태프 근무 시간표"},grid));
+}
+function festivalShiftDetails(r){
+ dialog("스태프 근무 상세",el("div",{class:"form"},el("h3",{},r.staff_name),
+  el("div",{class:"festival-meta-row"},festivalMeta("팀",team(r.team_id)),festivalMeta("역할",r.position),festivalMeta("장소",siteName(r.site_id)),festivalMeta("예정",festivalDate(r))),
+  canManageReference()?btn("배치 수정",()=>festivalStaffForm(r),"btn primary"):null));
+}
+async function festivalCheckDialog(r,action){
+ const code=input("text","",{required:true,maxLength:8,placeholder:"현장 코드 8자리",autocomplete:"off"});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"위치 확인 후 기록");
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="위치를 확인하고 있어요.";
   try{
-   if(!teamSel.value)throw Error("배치 팀을 선택해 주세요.");
-   if(end.value<=start.value)throw Error("종료는 시작보다 늦어야 해요.");
-   if(checkOut.value&&(!checkIn.value||checkOut.value<checkIn.value))throw Error("출퇴근 시간을 확인해 주세요.");
-   const payload={staff_name:name.value.trim(),team_id:teamSel.value,position:position.value.trim(),location:location.value.trim(),starts_at:iso(start.value),ends_at:iso(end.value),checked_in_at:checkIn.value?iso(checkIn.value):null,checked_out_at:checkOut.value?iso(checkOut.value):null,updated_by:me.id};
-   const res=row?await db.from("portal_festival_shifts").update(payload).eq("id",row.id):await db.from("portal_festival_shifts").insert(payload);
-   if(res.error)throw res.error;closeModal();render();toast("스태프 배치를 저장했어요.");
+   const pos=await locateOnsite();
+   const {error}=await db.rpc("portal_festival_check_shift",{p_shift:r.id,p_action:action,p_code:code.value,p_lat:pos.lat,p_lon:pos.lon,p_accuracy:pos.accuracy});
+   if(error)throw error;closeModal();render();toast(action==="in"?"현장 출근을 기록했어요.":"현장 퇴근을 기록했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("스태프 이름",name),field("배치 팀",teamSel),field("담당 역할",position),field("근무 위치",location),field("예정 시작",start),field("예정 종료",end),
- row?field("실제 출근",checkIn):null,row?field("실제 퇴근",checkOut):null,err,el("button",{type:"submit",class:"btn primary"},"저장"));
- dialog(row?"배치·출퇴근 수정":"스태프 배치 등록",f);
+ }},el("p",{},"근무 장소 · "+siteName(r.site_id)),el("p",{class:"meta"},"현장 코드와 현재 위치를 확인해 기록합니다. 위치 좌표는 저장하지 않아요."),
+  field("현장 코드",code),err,save);
+ dialog(action==="in"?"현장 출근 기록":"현장 퇴근 기록",form);
+}
+async function festivalSiteDialog(){
+ try{await loadFestivalSites();}catch(e){toast(errorText(e));return;}
+ const choices=select([["","장소 선택"],...festivalSites.map(s=>[s.id,s.name])],"");
+ const result=el("div",{class:"onsite-code-result",role:"status"});
+ const issue=btn("현장 위치 확인 · 코드 발급",()=>run(async()=>{
+  if(!choices.value)throw Error("근무 장소를 선택해 주세요.");
+  issue.disabled=true;
+  try{
+   const pos=await locateOnsite();
+   const {data,error}=await db.rpc("portal_festival_issue_code",{p_site:choices.value,p_lat:pos.lat,p_lon:pos.lon,p_accuracy:pos.accuracy});
+   if(error)throw error;result.replaceChildren(el("strong",{},data.code),el("span",{},"만료 · "+fmt(data.expires_at)),el("small",{},"현장에 있는 스태프에게만 알려 주세요."));
+  }finally{issue.disabled=false;}
+ }),"btn primary");
+ dialog("현장 출퇴근 관리",el("div",{class:"form"},el("p",{class:"meta"},"관리자가 현장에서 위치를 확인하면 10분 동안 사용할 코드를 발급할 수 있어요."),
+  field("근무 장소",choices),issue,result,btn("선택한 장소 수정",()=>{const site=festivalSites.find(s=>s.id===choices.value);if(site)festivalSiteForm(site);else toast("장소를 먼저 선택해 주세요.");},"btn"),btn("+ 근무 장소 등록",()=>festivalSiteForm(),"btn")));
+}
+function festivalSiteForm(row=null){
+ const name=input("text",row?.name||"",{required:true,maxLength:100,placeholder:"예: 대강당 입구"});
+ const lat=input("number",row?.latitude??"",{required:true,min:-90,max:90,step:"any"}),lon=input("number",row?.longitude??"",{required:true,min:-180,max:180,step:"any"});
+ const radius=input("number",row?.radius_m||80,{required:true,min:30,max:300,step:1});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"장소 저장");
+ const gps=btn("현재 위치를 장소 중심으로 사용",()=>run(async()=>{const p=await locateOnsite();lat.value=String(p.lat);lon.value=String(p.lon);toast("현재 위치를 입력했어요.");}),"btn");
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;try{
+   const payload={name:name.value.trim(),latitude:Number(lat.value),longitude:Number(lon.value),radius_m:Number(radius.value)};
+   const {error}=row?await db.from("portal_festival_sites").update(payload).eq("id",row.id):await db.from("portal_festival_sites").insert(payload);
+   if(error)throw error;await loadFestivalSites();closeModal();render();toast("근무 장소를 등록했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("p",{class:"meta"},"현장 중심에서 허용 반경 안에 있어야 출퇴근할 수 있어요."),field("장소 이름",name),gps,
+  el("div",{class:"formrow"},field("위도",lat),field("경도",lon)),field("허용 반경 · m",radius),err,save);
+ dialog(row?"근무 장소 수정":"근무 장소 등록",form);
+}
+async function festivalStaffForm(row=null){
+ try{await loadFestivalSites();}catch(e){toast(errorText(e));return;}
+ const person=select([["","직접 입력"],...members.filter(memberAvailable).map(m=>[m.id,m.name+" · "+team(m.team_id)])],row?.member_id||"");
+ const name=input("text",row?.staff_name||"",{required:true,maxLength:100,placeholder:"스태프 이름"});
+ const teamSel=select([["","팀 선택"],...teams.map(t=>[t.id,team(t.id)])],row?.team_id||me.team_id);
+ const position=input("text",row?.position||"",{maxLength:100,placeholder:"예: 입장 안내"});
+ const site=select([["","근무 장소 선택"],...festivalSites.map(s=>[s.id,s.name])],row?.site_id||"",{required:true});
+ const day=input("date",row?seoulDay(new Date(row.starts_at)):staffDate,{required:true});
+ const endDay=input("date",row?seoulDay(new Date(row.ends_at)):staffDate,{required:true});
+ const start=input("time",row?timeLabel(row.starts_at):"09:00",{required:true}),end=input("time",row?timeLabel(row.ends_at):"18:00",{required:true});
+ person.addEventListener("change",()=>{const m=members.find(x=>x.id===person.value);if(m){name.value=m.name;teamSel.value=m.team_id;}});
+ day.addEventListener("change",()=>{if(!row)endDay.value=day.value;});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"배치 저장");
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;try{
+   if(!teamSel.value||!site.value)throw Error("팀과 근무 장소를 선택해 주세요.");
+   const a=iso(day.value+"T"+start.value),b=iso(endDay.value+"T"+end.value);
+   if(Date.parse(b)<=Date.parse(a))throw Error("종료는 시작보다 늦어야 해요.");
+   const payload={member_id:person.value||null,staff_name:name.value.trim(),team_id:teamSel.value,position:position.value.trim(),site_id:site.value,location:siteName(site.value),starts_at:a,ends_at:b,updated_by:me.id};
+   const res=row?await db.from("portal_festival_shifts").update(payload).eq("id",row.id):await db.from("portal_festival_shifts").insert(payload);
+   if(res.error)throw res.error;staffDate=day.value;closeModal();render();toast("스태프 배치를 저장했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},field("위원 연결 · 선택",person),field("이름",name),field("팀",teamSel),field("역할 · 선택",position),field("근무 장소",site),
+  !festivalSites.length?btn("+ 근무 장소 먼저 등록",()=>festivalSiteForm(),"btn"):null,
+  el("div",{class:"formrow"},field("시작 날짜",day),field("시작 시간",start)),el("div",{class:"formrow"},field("종료 날짜",endDay),field("종료 시간",end)),err,save);
+ dialog(row?"스태프 배치 수정":"스태프 빠른 배치",form);
+}
+function festivalProgramDetails(row){
+ const body=el("div",{class:"form"},el("h3",{},row.title),
+  el("div",{class:"festival-meta-row"},festivalMeta("운영",festivalDate(row)),festivalMeta("위치",row.location),festivalMeta("담당",row.responsible_team_id?team(row.responsible_team_id):"")),
+  row.summary?richRender(row.summary):null,row.content?richRender(row.content):null,
+  el("div",{class:"program-related"},el("h3",{},"현장 운영 자료"),
+   row.manual_id?btn("매뉴얼 보기 →",()=>{closeModal();festivalGo("manual",row.manual_id);},"btn primary"):el("p",{class:"meta"},"연결된 매뉴얼이 없어요."),
+   row.rain_id?btn("우천시대비 보기 →",()=>{closeModal();festivalGo("rain",row.rain_id);},"btn"):el("p",{class:"meta"},"연결된 우천 대응이 없어요.")),
+  assetPanel("festival",row.id,false,cleanText(row.url)?[row.url]:[]));
+ if(canManageReference())body.append(btn("프로그램 수정",()=>editFestivalInfo(row,"program"),"btn small"));
+ dialog("프로그램 상세",body);
 }
 async function organizationPage(main){
  header(main,"위원회 조직도","팀별 구성과 역할을 확인하고, 운영 연락처와 비상 연락망을 함께 관리하세요.",canManageReference()?[btn("+ 비상 연락처",()=>editEmergencyContact(null),"btn primary")]:[]);
