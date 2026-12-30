@@ -1,5 +1,5 @@
 "use strict";
-const CACHE = "efwork-shell-v27";
+const CACHE = "efwork-shell-v28";
 const SDK = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js";
 const shell = ["./","./index.html","./style.css?v=25","./app.js?v=27","./artwork.svg?v=16","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png"];
 const urls = new Set(shell.map(p=>new URL(p,self.location.href).href));
