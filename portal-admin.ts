@@ -9,6 +9,16 @@ const cors = {
 const reply=(status:number,error?:string)=>new Response(JSON.stringify(error?{error}:{ok:true}),{status,headers:cors});
 const validId=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const validPassword=(v:unknown):v is string=>typeof v==="string"&&v.length>=8&&new TextEncoder().encode(v).length<=72;
+const permissionsFor=(job:string|null,p:Record<string,unknown>,old?:{job_title:string;can_delete_all:boolean;can_manage_calendar:boolean})=>{
+ if(!job)return null;
+ const leader=["chair","vice","team_lead","part_lead"].includes(job);
+ const fixed=["chair","vice"].includes(job);
+ const same=old?.job_title===job;
+ const del=p.can_delete_all===undefined?(same?old!.can_delete_all:leader):p.can_delete_all;
+ const cal=p.can_manage_calendar===undefined?(same?old!.can_manage_calendar:leader):p.can_manage_calendar;
+ if(typeof del!=="boolean"||typeof cal!=="boolean"||(!leader&&(del||cal))||(fixed&&(!del||!cal)))return null;
+ return {can_delete_all:del,can_manage_calendar:cal};
+};
 const available=(m:{active:boolean;removed_at:string|null;suspended_until:string|null})=>
  m.active&&!m.removed_at&&(!m.suspended_until||m.suspended_until!=="infinity"&&new Date(m.suspended_until).getTime()<=Date.now());
 
@@ -42,6 +52,8 @@ Deno.serve(async(req:Request)=>{
   };
   if(p.action==="create"){
    const job=await jobFor(p.team_id,p.job_title);
+   const permissions=permissionsFor(job,p);
+   if(!permissions)return reply(400,"직책에 맞는 권한을 확인해 주세요.");
    const username=typeof p.username==="string"?p.username.trim().toLowerCase():"";
    const name=typeof p.name==="string"?p.name.trim():"";
    if(!/^[a-z0-9][a-z0-9_.-]{2,29}$/.test(username)||!name||name.length>60||!validPassword(p.password)||!job)
@@ -49,12 +61,12 @@ Deno.serve(async(req:Request)=>{
    if(!await seatAvailable())return reply(409,"활성 계정 50명 한도를 확인해 주세요.");
    const {data:created,error:createError}=await db.auth.admin.createUser({email:username+"@members.ewhafesta.invalid",password:p.password,email_confirm:true});
    if(createError||!created.user)return reply(400,"이미 사용 중인 아이디이거나 계정을 만들 수 없어요.");
-   const {error}=await db.from("portal_members").insert({id:created.user.id,username,name,team_id:p.team_id,job_title:job,role:"member",active:true});
+   const {error}=await db.from("portal_members").insert({id:created.user.id,username,name,team_id:p.team_id,job_title:job,...permissions,role:"member",active:true});
    if(error){await db.auth.admin.deleteUser(created.user.id);return reply(500,"위원 정보 등록에 실패했어요.");}
    return reply(200);
   }
   if(!validId(p.id))return reply(400,"위원 정보를 확인해 주세요.");
-  const {data:target,error:targetError}=await db.from("portal_members").select("id,role,active,removed_at,suspended_until,team_id,job_title").eq("id",p.id).maybeSingle();
+  const {data:target,error:targetError}=await db.from("portal_members").select("id,role,active,removed_at,suspended_until,team_id,job_title,can_delete_all,can_manage_calendar").eq("id",p.id).maybeSingle();
   if(targetError||!target)return reply(404,"위원을 찾을 수 없어요.");
   const self=target.id===caller.id;
   if(target.role==="admin"&&!self)return reply(403,"다른 관리자 계정은 변경할 수 없어요.");
@@ -62,7 +74,9 @@ Deno.serve(async(req:Request)=>{
    const name=typeof p.name==="string"?p.name.trim():"";
    const job=await jobFor(p.team_id,p.job_title??(p.team_id===target.team_id?target.job_title:undefined));
    if(!name||name.length>60||!job)return reply(400,"이름, 소속과 직책을 확인해 주세요.");
-   const {error}=await db.from("portal_members").update({name,team_id:p.team_id,job_title:job}).eq("id",target.id);
+   const permissions=permissionsFor(job,p,target);
+   if(!permissions)return reply(400,"직책에 맞는 권한을 확인해 주세요.");
+   const {error}=await db.from("portal_members").update({name,team_id:p.team_id,job_title:job,...permissions}).eq("id",target.id);
    return error?reply(500,"위원 정보를 저장하지 못했어요."):reply(200);
   }
   if(p.action==="password"){
