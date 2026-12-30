@@ -53,7 +53,7 @@ const nav = [["home","⌂","대시보드"],["calendar","▦","캘린더"],["task
 let me=null, teams=[], members=[], records=[], page=location.hash.startsWith("#calendar/")?"calendar":"home", month=new Date(), filterTeam="", filterStatus="", toastTimer;
 let meetingWeek=null, selectedCalendarDay=null;
 let notifications=[], notificationChannel=null, pendingRecordHandled=false;
-const notificationLabels={tag:"업무에 태그되었어요",review:"업무 검토 요청이 왔어요",approved:"업무 검토가 완료되었어요",team_request:"우리 팀에 협업 요청이 왔어요",assignment:"협업 요청 담당자로 배정되었어요",accepted:"협업 요청이 수락되었어요",room_approved:"위원회실 예약이 승인되었어요",room_rejected:"위원회실 예약이 거절되었어요",room_cancelled:"위원회실 예약이 취소되었어요"};
+const notificationLabels={tag:"업무에 태그되었어요",review:"업무 검토 요청이 왔어요",approved:"업무 검토가 완료되었어요",team_request:"우리 팀에 협업 요청이 왔어요",assignment:"협업 요청 담당자로 배정되었어요",accepted:"협업 요청이 수락되었어요",room_approved:"위원회실 예약이 승인되었어요",room_rejected:"위원회실 예약이 거절되었어요",room_cancelled:"위원회실 예약이 취소되었어요",cardnews_requested:"카드뉴스 기획안이 도착했어요",cardnews_assigned:"카드뉴스 제작 담당자로 배정되었어요",cardnews_production:"카드뉴스 제작이 시작되었어요",cardnews_feedback:"카드뉴스 시안 검토를 요청했어요",cardnews_revision:"카드뉴스 수정 요청이 왔어요",cardnews_complete:"카드뉴스가 최종 승인되었어요",cardnews_upload:"카드뉴스 업로드 상태가 변경되었어요",cardnews_updated:"카드뉴스 기획안이 변경되었어요",cardnews_cancelled:"카드뉴스 제작 요청이 취소되었어요",cardnews_comment:"카드뉴스에 의견이 등록되었어요"};
 const isTeamReviewer=(r,m=me)=>!!m&&(["chair","vice"].includes(m.job_title)||(m.team_id===r.team_id&&["team_lead","part_lead"].includes(m.job_title)));
 const localDateOffset=n=>addDays(today(),n);
 async function loadNotifications(){
@@ -77,6 +77,7 @@ async function openNotification(n){
   if(error)throw error;n.read_at=new Date().toISOString();updateNotificationBadge();
  }
  if(n.event_type?.startsWith("room_")){closeModal();await roomDetails(n.record_id);return;}
+ if(n.event_type?.startsWith("cardnews_")){closeModal();await cnDetails(n.record_id);return;}
  const r=records.find(x=>x.id===n.record_id);
  if(r){closeModal();await details(r);}else{closeModal();await loadData();const found=records.find(x=>x.id===n.record_id);if(found)await details(found);else toast("이 업무를 볼 권한이 없거나 삭제되었어요.");}
 }
@@ -86,14 +87,14 @@ function notificationInbox(){
  for(const n of notifications){
   const r=records.find(x=>x.id===n.record_id);
   body.append(el("button",{type:"button",class:"record "+(!n.read_at?"unread":""),onclick:()=>run(()=>openNotification(n))},
-   el("strong",{},notificationLabels[n.event_type]||"업무 알림"),el("span",{},r?.title||(n.event_type?.startsWith("room_")?"예약 상세 보기":"업무 보기")),el("small",{},fmt(n.created_at))));
+   el("strong",{},notificationLabels[n.event_type]||"업무 알림"),el("span",{},r?.title||(n.event_type?.startsWith("room_")?"예약 상세 보기":n.event_type?.startsWith("cardnews_")?"카드뉴스 상세 보기":"업무 보기")),el("small",{},fmt(n.created_at))));
  }
  dialog("알림",body);
 }
 async function pushSettings(){
  const supported="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
  if(!supported){dialog("앱 알림 설정",el("p",{},"iPhone은 Safari에서 홈 화면에 추가한 EFWork 앱을 열어 알림을 켜 주세요. 지원되는 브라우저에서도 사용할 수 있어요."));return;}
- const status=el("p",{class:"meta"},"이 기기에서 업무 태그, 검토, 위원회실 예약 처리 알림을 받을 수 있어요.");
+ const status=el("p",{class:"meta"},"이 기기에서 업무 태그, 검토, 카드뉴스 제작, 위원회실 예약 처리 알림을 받을 수 있어요.");
  const enable=btn("앱 알림 켜기",()=>run(async()=>{
   const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("브라우저 설정에서 알림 권한을 허용해 주세요.");
   const reg=await navigator.serviceWorker.ready;
@@ -213,7 +214,7 @@ async function signout(){await run(async()=>{
   }catch{}
  }
  let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;if(notificationChannel){await db.removeChannel(notificationChannel);notificationChannel=null;}
- notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
+ notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;cnProjects=[];cnAudience="all";cnStage="all";cnQuery="";cnPage=1;cnGeneralPage=1;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
 async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}
 function go(p){
  page=p;filterTeam="";filterStatus="";
@@ -271,12 +272,12 @@ function render(){
   el("button",{type:"button",class:"mobile-link "+(["request","room","accounts"].includes(page)?"active":""),onclick:moreMenu},icon("more"),el("span",{},"더보기")));
  const main=el("main",{class:"main"});
  app.replaceChildren(el("div",{class:"shell"},topbar,main,mobile));
- if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="room")roomPage(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
+ if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="room")roomPage(main);else if(page==="request")collaborationPage(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
 }
 function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EFWORK / WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
 function card(r){
  return el("button",{type:"button",class:"record",onclick:()=>run(()=>details(r))},
- el("div",{class:"row between"},el("span",{class:"pill "+r.kind},kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
+ el("div",{class:"row between"},el("span",{class:"pill "+r.kind},r.is_cardnews?"카드뉴스":kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
  el("h3",{},r.title),
  el("div",{class:"meta"},team(r.team_id)+(r.target_team_id?" → "+team(r.target_team_id):"")+(r.assignee_id?" · "+member(r.assignee_id):"")),
  el("div",{class:"meta"},r.start_at?fmt(r.start_at)+(r.end_at?" ~ "+fmt(r.end_at):""):r.due_on?"마감 "+r.due_on:""));
@@ -295,6 +296,208 @@ function home(main){
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));
 
 }
+const cnStages=[["brief","기획안 전달"],["production","제작"],["feedback","피드백"],["revision","수정"],["complete","제작 완료"],["uploaded","업로드 완료"]];
+const cnStageLabels={...Object.fromEntries(cnStages),cancelled:"취소"};
+const cnUploadLabels={undecided:"업로드 미정",pending:"업로드 대기",scheduled:"업로드 예정",not_required:"게시 불필요",uploaded:"업로드 완료"};
+const cnActionLabels={created:"기획안 전달",edited:"기획안 수정",assign:"담당자 배정",start:"제작 시작",draft:"시안 전달 · 피드백 요청",revision:"수정 요청",approve:"최종 승인 · 제작 완료",upload:"업로드 상태 변경",comment:"의견 공유",cancel:"제작 요청 취소"};
+const cnStageHelp={brief:"요청 팀의 기획안을 확인하고 제작 담당자를 배정하거나 수락해 주세요.",production:"카드뉴스를 제작한 뒤 시안 링크를 첨부해 피드백을 요청하세요.",feedback:"요청 팀이 시안을 확인하는 단계예요. 수정 요청 또는 최종 승인을 할 수 있어요.",revision:"피드백을 반영한 수정본을 다시 전달해 주세요. 버전별 시안과 피드백은 이력에 남아요.",complete:"제작이 완료되었어요. 게시 일정 또는 업로드 완료 여부를 등록해 주세요.",uploaded:"게시 정보와 최종 결과물을 확인할 수 있어요.",cancelled:"취소된 요청입니다. 제작 이력은 보관돼요."};
+let cnAudience="all",cnStage="all",cnQuery="",cnPage=1,cnGeneralPage=1,cnProjects=[];
+const cnDone=p=>p.stage==="uploaded"||p.stage==="cancelled"||(p.stage==="complete"&&p.upload_status==="not_required");
+const cnDate=d=>d||"미정";
+function cnCurrentLabel(p){return p.stage==="complete"&&p.upload_status==="not_required"?"제작 완료 · 게시 불필요":cnStageLabels[p.stage]||"기획안 전달";}
+function cnStagePill(p){return el("span",{class:"cn-stage-pill "+p.stage},cnCurrentLabel(p));}
+function cnDeadline(p){
+ if(!p.due_on)return el("span",{class:"meta"},"시안 마감 미정");
+ const d=p.due_on===today()?"오늘 마감":p.due_on<today()&&!["complete","uploaded","cancelled"].includes(p.stage)?"마감 초과":"시안 마감";
+ return el("span",{class:"cn-deadline"+(d==="마감 초과"?" overdue":d==="오늘 마감"?" today":"" )},d+" · "+p.due_on);
+}
+function cnProjectCard(p){
+ return el("button",{type:"button",class:"cn-project",onclick:()=>run(()=>cnDetails(p.id))},
+  el("div",{class:"cn-card-top"},cnStagePill(p),el("span",{class:"cn-upload-pill "+p.upload_status},cnUploadLabels[p.upload_status]||"업로드 미정")),
+  el("h3",{},p.title),
+  el("p",{class:"meta"},team(p.team_id)+" → "+team(p.target_team_id)),
+  el("div",{class:"cn-card-meta"},el("span",{},p.assignee_id?"제작 · "+member(p.assignee_id):"제작 담당 미지정"),el("span",{},p.version?"시안 v"+p.version:"시안 미등록")),
+  el("div",{class:"cn-card-footer"},cnDeadline(p),p.upload_plan_at?el("span",{class:"meta"},"게시 예정 "+fmt(p.upload_plan_at)):p.uploaded_at?el("span",{class:"meta"},"게시 "+fmt(p.uploaded_at)):null),
+  cnProgress(p,true));
+}
+function cnProgress(p,compact=false){
+ const index=cnStages.findIndex(([id])=>id===p.stage);
+ const closed=p.stage==="complete"&&p.upload_status==="not_required";
+ return el("div",{class:compact?"cn-progress compact":"cn-progress","aria-label":cnCurrentLabel(p)},
+  ...cnStages.map(([id,label],i)=>el("div",{class:"cn-step "+(i===index?"current":i<index||closed&&i===5?"passed":"")+(p.stage==="cancelled"?" inactive":"")},
+   el("span",{class:"cn-step-dot"},i<index||closed&&i===5?"✓":String(i+1)),compact?null:el("span",{class:"cn-step-name"},closed&&i===5?"게시 불필요":label))));
+}
+function collaborationPage(main){
+ header(main,"협업 요청","카드뉴스 제작 과정과 다른 팀에 요청한 업무를 구분해 관리하세요.",[btn("+ 일반 협업 요청",()=>editForm(null,"request"),"btn")]);
+ const pro=el("section",{class:"cn-workspace panel section"},el("h2",{},"카드뉴스 작업공간"),
+  el("p",{class:"meta"},"제작 프로젝트를 불러오는 중이에요."));
+ const other=el("section",{class:"panel section cn-general"});
+ main.append(pro,other);drawGeneralRequests(other);
+ run(async()=>{
+  try{const {data,error}=await db.rpc("portal_cardnews_overview");if(error)throw error;if(!pro.isConnected)return;cnProjects=data||[];drawCardnews(pro);}
+  catch(e){if(pro.isConnected)pro.replaceChildren(el("h2",{},"카드뉴스 작업공간"),el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render(),"btn small"));}
+ });
+}
+function drawGeneralRequests(other){
+ const available=teamOptions();
+ let rs=records.filter(r=>r.kind==="request"&&!r.is_cardnews&&(!filterTeam||r.team_id===filterTeam||r.target_team_id===filterTeam)&&(!filterStatus||r.status===filterStatus)).reverse();
+ const pages=Math.max(1,Math.ceil(rs.length/8));cnGeneralPage=Math.min(Math.max(1,cnGeneralPage),pages);
+ const teamFilter=select([["","모든 팀"],...available],filterTeam,{onchange:e=>{filterTeam=e.target.value;cnGeneralPage=1;drawGeneralRequests(other);}});
+ const statusFilter=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;cnGeneralPage=1;drawGeneralRequests(other);}});
+ other.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"일반 협업 요청"),el("span",{class:"meta"},rs.length+"건")),
+  el("div",{class:"filters"},teamFilter,statusFilter),cards(rs.slice((cnGeneralPage-1)*8,cnGeneralPage*8)),
+  pages>1?cnPager(cnGeneralPage,pages,n=>{cnGeneralPage=n;drawGeneralRequests(other);}):null);
+}
+function cnPager(current,total,change){return el("div",{class:"cn-pagination"},el("button",{type:"button",class:"btn small",disabled:current===1,onclick:()=>change(current-1)},"‹ 이전"),el("span",{class:"meta"},current+" / "+total),el("button",{type:"button",class:"btn small",disabled:current===total,onclick:()=>change(current+1)},"다음 ›"));}
+function drawCardnews(pro){
+ const pool=cnProjects.filter(p=>cnAudience==="all"||cnAudience==="requested"&&p.permissions?.requester||cnAudience==="received"&&p.permissions?.received||cnAudience==="assigned"&&p.assignee_id===me.id);
+ const stages=[["all","전체"],...cnStages,["closed","완료·취소"]];
+ const stageMatch=(p,id)=>id==="all"||id==="closed"&&cnDone(p)||p.stage===id;
+ const search=cnQuery.trim().toLowerCase();
+ const filtered=pool.filter(p=>stageMatch(p,cnStage)&&(!search||[p.title,team(p.team_id),team(p.target_team_id),member(p.assignee_id)].join(" ").toLowerCase().includes(search)));
+ const pages=Math.max(1,Math.ceil(filtered.length/6));cnPage=Math.min(Math.max(1,cnPage),pages);
+ const controls=el("div",{class:"cn-filter-row"},
+  select([["all","전체 프로젝트"],["requested","우리 팀 요청"],["received","우리 팀 제작"],["assigned","내 담당"]],cnAudience,{onchange:e=>{cnAudience=e.target.value;cnPage=1;drawCardnews(pro);}}),
+  el("form",{class:"cn-search",onsubmit:e=>{e.preventDefault();cnQuery=e.currentTarget.querySelector("input").value;cnPage=1;drawCardnews(pro);}},input("search",cnQuery,{placeholder:"카드뉴스 제목·팀 검색","aria-label":"카드뉴스 검색"}),el("button",{type:"submit",class:"btn small"},"검색"),cnQuery?btn("초기화",()=>{cnQuery="";cnPage=1;drawCardnews(pro);},"btn small"):null));
+ const overview=el("div",{class:"cn-stage-filters","aria-label":"제작 단계별 보기"},...stages.map(([id,label])=>el("button",{type:"button",class:"cn-stage-filter "+(cnStage===id?"selected":"")+(id==="closed"?" closed":""),"aria-pressed":String(cnStage===id),onclick:()=>{cnStage=id;cnPage=1;drawCardnews(pro);}},el("span",{},label),el("strong",{},pool.filter(p=>stageMatch(p,id)).length))));
+ pro.replaceChildren(el("div",{class:"cn-heading"},el("div",{},el("h2",{},"카드뉴스 작업공간"),el("p",{class:"meta"},"기획안부터 시안 검토, 수정, 최종 승인, 게시까지 한 프로젝트에서 관리해요.")),btn("+ 카드뉴스 기획안 전달",()=>cnBriefForm(),"btn primary")),
+  el("div",{class:"cn-guide"},el("strong",{},"제작 진행 순서"),cnProgress({stage:"brief",upload_status:"undecided"}),el("p",{class:"meta"},"시안을 전달하면 요청 팀이 피드백을 남기고, 수정본을 다시 전달할 수 있어요. 최종 승인 후 업로드 상태를 등록하세요.")),
+  controls,overview,el("div",{class:"row between cn-list-heading"},el("strong",{},"제작 프로젝트"),el("span",{class:"meta"},filtered.length+"건")),
+  el("div",{class:"cn-project-grid"},...(filtered.length?filtered.slice((cnPage-1)*6,cnPage*6).map(cnProjectCard):[el("p",{class:"empty cn-empty"},cnProjects.length?"해당 조건의 카드뉴스가 없어요.":"아직 카드뉴스 요청이 없어요. 기획안을 전달해 제작을 시작하세요.")])),
+  pages>1?cnPager(cnPage,pages,n=>{cnPage=n;drawCardnews(pro);}):null);
+}
+function cnLinkEditor(label,values=[],hint=""){
+ const rows=el("div",{class:"cn-link-rows"}),items=[];
+ const add=(value="")=>{
+  if(items.length>=12){toast("링크는 최대 12개까지 입력할 수 있어요.");return;}
+  const link=input("url",value,{maxLength:2000,placeholder:"https://…","aria-label":label+" 주소"});
+  const entry={input:link,row:null};
+  entry.row=el("div",{class:"cn-link-row"},link,btn("삭제",()=>{items.splice(items.indexOf(entry),1);entry.row.remove();},"btn small"));
+  items.push(entry);rows.append(entry.row);
+ };
+ (values.length?values:[""]).forEach(add);
+ return {node:el("div",{class:"form cn-link-editor"},el("strong",{},label),hint?el("p",{class:"meta"},hint):null,rows,btn("+ 링크 추가",()=>add(),"btn small")),values:()=>items.map(x=>x.input.value.trim()).filter(Boolean)};
+}
+function cnField(label,node,hint=""){return el("div",{class:"cn-field"},field(label,node),hint?el("p",{class:"meta"},hint):null);}
+function cnSection(title,...nodes){return el("section",{class:"cn-form-section"},el("h3",{},title),...nodes);}
+function cnBriefForm(existing=null){
+ const b=existing?.brief||{};
+ const title=input("text",existing?.title||"",{required:true,maxLength:180,placeholder:"예: 대동제 부스 모집 안내 카드뉴스"});
+ const productionOptions=[["pr","홍보기획파트"],["design","디자인·MD파트"],["media","미디어파트"],["promotion","홍보·디자인팀 전체"]].filter(([id])=>teams.some(t=>t.id===id));
+ const target=select(productionOptions,existing?.target_team_id||"pr",{disabled:!!existing,required:true});
+ const priority=select(Object.entries(priorities),existing?.priority||"normal");
+ const due=input("date",existing?.due_on||"");
+ const objective=el("textarea",{value:b.objective||"",required:true,maxLength:3000,placeholder:"카드뉴스를 만드는 이유와 전달하고 싶은 핵심 메시지"});
+ const audience=input("text",b.audience||"",{maxLength:300,placeholder:"예: 재학생 전체 / 부스 참가 희망자"});
+ const format=select([["feed","인스타그램 피드 (4:5)"],["square","정사각형 (1:1)"],["story","스토리 (9:16)"],["other","기타 · 직접 안내"]],b.format||"feed");
+ const pages=input("text",b.pages||"",{maxLength:100,placeholder:"예: 표지 포함 5장 / 제작팀과 협의"});
+ const copy=el("textarea",{value:b.copy||"",required:true,maxLength:14000,placeholder:"1장: 표지 제목\n2장: 행사 소개\n3장: 신청 기간과 방법\n4장: 유의사항\n5장: 문의처"});
+ const guidelines=el("textarea",{value:b.guidelines||"",maxLength:3000,placeholder:"필수 로고, 문구, 날짜, 디자인 톤, QR 코드, 이미지 출처, 접근성 등"});
+ const resources=cnLinkEditor("기획안·참고 자료 링크",existing?.brief_links||[],"Google 드라이브·노션·피그마 등 공유 권한이 설정된 링크를 넣어 주세요.");
+ const uploadState=select(Object.entries(cnUploadLabels).filter(([id])=>id!=="uploaded"),existing?.upload_status||"undecided");
+ const uploadDate=input("datetime-local",existing?.upload_plan_at?localInput(existing.upload_plan_at):"");
+ const uploadChannel=input("text",existing?.upload_channel||"",{maxLength:200,placeholder:"예: @ewha_festa 피드, 홈페이지"});
+ const dateWrap=cnField("업로드 예정 일시 · 한국 시간",uploadDate,"게시 시간을 정하지 않았다면 나중에 설정할 수 있어요.");
+ const updateUpload=()=>{dateWrap.hidden=uploadState.value==="not_required"||uploadState.value==="undecided";uploadDate.required=uploadState.value==="scheduled";};
+ uploadState.addEventListener("change",updateUpload);updateUpload();
+ const err=el("p",{class:"error",role:"alert"});
+ const save=el("button",{type:"submit",class:"btn primary"},existing?"기획안 수정 저장":"기획안 전달하기");
+ const form=el("form",{class:"form cn-brief-form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="";
+  try{
+   if(!title.value.trim()||!objective.value.trim()||!copy.value.trim())throw Error("제목, 제작 목적, 카드별 구성·본문은 필수예요.");
+   if(uploadState.value==="scheduled"&&!uploadDate.value)throw Error("업로드 예정 날짜와 시간을 선택해 주세요.");
+   const {error}=await db.rpc("portal_cardnews_save",{p_id:existing?.id||null,p_title:title.value.trim(),p_target:target.value,p_priority:priority.value,p_due:due.value||null,
+    p_brief:{objective:objective.value.trim(),audience:audience.value.trim(),format:format.value,pages:pages.value.trim(),copy:copy.value.trim(),guidelines:guidelines.value.trim()},
+    p_links:resources.values(),p_upload_status:uploadState.value,p_upload_at:dateWrap.hidden||!uploadDate.value?null:iso(uploadDate.value),p_channel:uploadChannel.value.trim()});
+   if(error)throw error;
+   closeModal();await loadData();page="request";cnStage="all";cnAudience="requested";cnPage=1;render();toast(existing?"기획안을 수정했어요.":"제작 팀에 기획안을 전달했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},cnSection("기본 정보",cnField("카드뉴스 제목 *",title),cnField("제작 대상 팀 *",target,"기본 요청 대상은 홍보기획파트예요. 제작 담당은 이후 배정해요."),
+  el("div",{class:"formrow"},cnField("우선순위",priority),cnField("희망 시안 마감일",due,"첫 시안을 받고 싶은 날짜예요."))),
+  cnSection("기획안",cnField("제작 목적·핵심 메시지 *",objective),cnField("대상",audience),
+   el("div",{class:"formrow"},cnField("규격",format),cnField("페이지 수",pages)),cnField("카드별 구성·본문 *",copy,"최대한 실제 게시할 문구를 작성하면 수정 과정이 줄어들어요."),cnField("필수 반영사항",guidelines),resources.node),
+  cnSection("업로드 계획",cnField("업로드 여부",uploadState),dateWrap,cnField("게시 채널",uploadChannel)),
+  err,save,btn("닫기",closeModal));
+ dialog(existing?"카드뉴스 기획안 수정":"새 카드뉴스 기획안 전달",form);
+}
+function cnLinks(links,label){
+ return links?.length?el("div",{class:"cn-file-links"},...links.map((url,i)=>safeLink(label+" "+(i+1)+" 열기 ↗",url)).filter(Boolean)):el("p",{class:"meta"},"첨부된 링크가 없어요.");
+}
+const cnBriefFormats={feed:"인스타그램 피드 (4:5)",square:"정사각형 (1:1)",story:"스토리 (9:16)",other:"기타"};
+function cnDetailField(label,value){return el("div",{class:"cn-detail-field"},el("strong",{},label),el("p",{class:"detailtext"},value||"미정"));}
+async function cnDetails(id){
+ const {data:p,error}=await db.rpc("portal_cardnews_get",{p_id:id});
+ if(error)throw error;if(!p)throw Error("카드뉴스 요청을 찾을 수 없어요.");
+ const perm=p.permissions||{},activeStage=!["uploaded","cancelled"].includes(p.stage);
+ const headerInfo=el("section",{class:"cn-detail-hero"},el("div",{class:"row"},cnStagePill(p),el("span",{class:"cn-upload-pill "+p.upload_status},cnUploadLabels[p.upload_status])),
+  el("h3",{},p.title),el("p",{class:"meta"},team(p.team_id)+" → "+team(p.target_team_id)+" · 요청 "+member(p.created_by)),
+  el("div",{class:"cn-detail-meta"},cnDetailField("제작 담당",p.assignee_id?member(p.assignee_id):"미지정"),cnDetailField("희망 시안 마감",cnDate(p.due_on)),cnDetailField("우선순위",priorities[p.priority]),cnDetailField("버전",p.version?"v"+p.version:"아직 시안 없음")),
+  cnProgress(p),el("p",{class:"cn-stage-hint"},cnStageHelp[p.stage]));
+ const body=el("div",{class:"form cn-detail"},headerInfo);
+ if(!perm.participant){body.append(el("p",{class:"meta"},"같은 위원회 소속이면 진행 상태를 확인할 수 있어요. 기획안 원문, 미공개 시안, 피드백 이력은 요청 팀·제작 팀·위원장단만 볼 수 있어요."));dialog("카드뉴스 진행 상황",body);return;}
+ const actions=el("div",{class:"cn-detail-actions"});
+ if(p.stage==="brief"){
+  if(perm.review)actions.append(btn("기획안 수정",()=>cnBriefForm(p),"btn"));
+  if((perm.accept&&!p.assignee_id)||(perm.produce&&p.assignee_id))actions.append(btn("제작 시작하기",()=>cnActionDialog(p,"start"),"btn primary"));
+ }
+ if(activeStage&&["brief","production","feedback","revision"].includes(p.stage)&&perm.assign)actions.append(btn(p.assignee_id?"담당자 변경":"제작 담당자 배정",()=>cnActionDialog(p,"assign"),"btn"));
+ if(["production","revision"].includes(p.stage)&&perm.produce)actions.append(btn(p.stage==="revision"?"수정본 전달 · 재검토 요청":"시안 전달 · 피드백 요청",()=>cnActionDialog(p,"draft"),"btn primary"));
+ if(p.stage==="feedback"){
+  if(perm.feedback)actions.append(btn("피드백 남기고 수정 요청",()=>cnActionDialog(p,"revision"),"btn"));
+  if(perm.review)actions.append(btn("최종 승인 · 제작 완료",()=>cnActionDialog(p,"approve"),"btn primary"));
+ }
+ if(["complete","uploaded"].includes(p.stage)&&perm.upload)actions.append(btn("업로드 상태 등록·변경",()=>cnActionDialog(p,"upload"),"btn primary"));
+ if(["brief","production","feedback","revision","complete"].includes(p.stage)&&perm.review)actions.append(btn("제작 요청 취소",()=>cnActionDialog(p,"cancel"),"btn danger"));
+ if(actions.children.length)body.append(el("section",{class:"cn-detail-section"},el("h3",{},"다음 진행 작업"),actions));
+ const b=p.brief||{};
+ body.append(el("section",{class:"cn-detail-section"},el("h3",{},"기획안"),cnDetailField("제작 목적·핵심 메시지",b.objective),cnDetailField("대상",b.audience),cnDetailField("규격·페이지 수",[cnBriefFormats[b.format],b.pages].filter(Boolean).join(" · ")),
+  cnDetailField("카드별 구성·본문",b.copy),cnDetailField("필수 반영사항",b.guidelines),el("strong",{},"참고 자료"),cnLinks(p.brief_links,"기획안 자료")));
+ body.append(el("section",{class:"cn-detail-section"},el("h3",{},"시안 및 최종 결과물"),
+  el("strong",{},p.version?"최신 시안 v"+p.version:"최신 시안"),cnLinks(p.draft_links,"시안 링크"),
+  el("strong",{},"최종 승인 결과물"),cnLinks(p.final_links,"최종본")));
+ body.append(el("section",{class:"cn-detail-section"},el("h3",{},"업로드 정보"),cnDetailField("상태",cnUploadLabels[p.upload_status]),cnDetailField("게시 채널",p.upload_channel),
+  cnDetailField("업로드 예정",p.upload_plan_at?fmt(p.upload_plan_at):"미정"),cnDetailField("실제 업로드",p.uploaded_at?fmt(p.uploaded_at):"미등록"),cnLinks(p.upload_links,"게시물")));
+ const history=el("div",{class:"cn-history"},...(p.history||[]).slice().reverse().map(h=>el("article",{class:"cn-history-item"},el("div",{class:"cn-history-top"},el("strong",{},cnActionLabels[h.action]||h.action),h.version?el("span",{class:"cn-version"},"v"+h.version):null),
+  el("p",{class:"meta"},(h.actor_name||member(h.actor_id))+" · "+fmt(h.created_at)),h.note?el("p",{class:"detailtext"},h.note):null,
+  h.action==="draft"?cnLinks(h.links,"이 버전 시안"):h.links?.length?cnLinks(h.links,"첨부 링크"):null)));
+ body.append(el("section",{class:"cn-detail-section"},el("div",{class:"row between"},el("h3",{},"제작·피드백 이력"),p.stage!=="cancelled"?btn("+ 의견 남기기",()=>cnActionDialog(p,"comment"),"btn small"):null),history.children.length?history:el("p",{class:"meta"},"아직 진행 이력이 없어요.")));
+ dialog("카드뉴스 제작 상세",body);
+}
+function cnActionDialog(p,action){
+ const label={assign:"제작 담당자 배정",start:"제작 시작",draft:"시안 전달 · 피드백 요청",revision:"피드백 · 수정 요청",approve:"최종 승인 · 제작 완료",upload:"업로드 상태 관리",cancel:"제작 요청 취소",comment:"의견 남기기"}[action];
+ const hints={assign:"제작 대상 팀의 위원을 담당자로 지정하세요.",start:"기획안을 확인했다면 제작을 시작하세요. 담당자가 지정되지 않은 경우 본인이 담당자로 수락합니다.",draft:"검토 가능한 시안의 공유 링크를 첨부해 주세요. 수정본은 새 버전으로 저장되며 이전 버전은 이력에 보관됩니다.",revision:"카드 번호·문구·레이아웃 등 무엇을 수정해야 하는지 구체적으로 작성해 주세요.",approve:"현재 시안을 최종 승인합니다. 별도 최종본 링크가 없다면 최신 시안이 최종본으로 등록돼요.",upload:"실제 게시 여부와 예정 일시, 채널, 게시물 링크를 남겨 주세요.",cancel:"취소 사유를 남겨 주세요. 프로젝트와 이력은 삭제하지 않고 보관합니다.",comment:"추가 확인사항이나 공유할 내용을 남길 수 있어요. 현재 제작 단계는 바뀌지 않습니다."};
+ const note=el("textarea",{required:["revision","cancel","comment"].includes(action),maxLength:8000,placeholder:action==="revision"?"예: 2장 신청 기간 수정, 4장 QR 코드 추가":"내용 또는 전달사항을 적어 주세요."});
+ const links=cnLinkEditor(action==="draft"?"검토할 시안 링크 *":action==="approve"?"최종본 링크 · 선택":action==="upload"?"게시물 링크 · 선택":"참고 자료 링크",action==="upload"?p.upload_links||[]:[],action==="draft"?"시안을 볼 수 있는 공유 링크를 하나 이상 첨부해 주세요.":"여러 개의 링크를 첨부할 수 있어요.");
+ const assignee=select([["","제작 담당 위원 선택"],...members.filter(m=>requestTeamMember(m.team_id,p.target_team_id)&&memberAvailable(m)).map(m=>[m.id,m.name+" · "+team(m.team_id)+" · "+jobLabel(m.job_title)])],p.assignee_id||"",{required:action==="assign"});
+ const upStatus=select(Object.entries(cnUploadLabels),p.upload_status||"pending");
+ const upDate=input("datetime-local",p.uploaded_at?localInput(p.uploaded_at):p.upload_plan_at?localInput(p.upload_plan_at):localInput(new Date()));
+ const upChannel=input("text",p.upload_channel||"",{maxLength:200,placeholder:"예: 인스타그램 피드, 홈페이지"});
+ const upDateLabel=el("span",{},"업로드 일시 · 한국 시간");
+ const upDateField=el("div",{class:"cn-field"},el("label",{class:"field"},upDateLabel,upDate));
+ const updateUp=()=>{upDateField.hidden=!["scheduled","uploaded"].includes(upStatus.value);upDate.required=!upDateField.hidden;upChannel.required=upStatus.value==="uploaded";upDateLabel.textContent=(upStatus.value==="uploaded"?"실제":"예정")+" 업로드 일시 · 한국 시간";links.node.hidden=upStatus.value!=="uploaded";};
+ if(action==="upload"){upStatus.addEventListener("change",()=>{if(upStatus.value==="uploaded"&&!p.uploaded_at)upDate.value=localInput(new Date());if(upStatus.value==="scheduled"&&p.upload_plan_at)upDate.value=localInput(p.upload_plan_at);updateUp();});updateUp();}
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn "+(action==="cancel"?"danger":"primary")},label);
+ const showLinks=["draft","revision","approve","comment","upload"].includes(action);
+ const form=el("form",{class:"form cn-action-form",onsubmit:async e=>{
+  e.preventDefault();err.textContent="";save.disabled=true;
+  try{
+   const urls=showLinks&&!(action==="upload"&&upStatus.value!=="uploaded")?links.values():[];
+   if(action==="draft"&&!urls.length)throw Error("시안 링크를 하나 이상 입력해 주세요.");
+   if(["revision","cancel","comment"].includes(action)&&!note.value.trim())throw Error("내용을 입력해 주세요.");
+   const {error}=await db.rpc("portal_cardnews_action",{p_id:p.id,p_action:action,p_expected_stage:p.stage,p_expected_version:p.version,p_note:note.value.trim(),p_links:urls,
+    p_member:action==="assign"?assignee.value||null:null,p_upload_status:action==="upload"?upStatus.value:null,
+    p_upload_at:action==="upload"&&!upDateField.hidden&&upDate.value?iso(upDate.value):null,p_channel:action==="upload"?upChannel.value.trim():""});
+   if(error)throw error;
+   closeModal();await loadData();render();toast("카드뉴스 진행 내용을 저장했어요.");await cnDetails(p.id);
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("div",{class:"cn-stage-hint"},el("strong",{},p.title),el("p",{},hints[action])),
+  action==="assign"?field("제작 담당 위원",assignee):null,
+  action==="upload"?el("div",{class:"form"},field("업로드 상태",upStatus),upDateField,field("게시 채널",upChannel)):null,
+  showLinks?links.node:null,field(["revision","cancel","comment"].includes(action)?"내용 · 필수":"전달사항 · 선택",note),err,save,btn("돌아가기",()=>run(()=>cnDetails(p.id))));
+ dialog(label,form);
+}
+
 function listPage(main,kind){
  const desc={task:"팀별 업무와 담당자, 진행률을 공유하세요.",request:"다른 팀에 제작과 협업을 요청하고 진행 상황을 확인하세요.",meeting:"회의 시간을 공유하고 참석 가능 여부를 모아 보세요.",room:"위원회실 사용 시간을 확인하고 예약하세요."};
  header(main,kinds[kind],desc[kind],[btn("+ "+kinds[kind]+" 등록",()=>editForm(null,kind),"btn primary")]);
@@ -688,6 +891,7 @@ function calendar(main){
  main.append(el("div",{class:"mobile-calendar"},compact,agenda),el("p",{class:"meta calendar-help"},canManageCalendar()?"날짜를 선택해 일정을 확인하거나 등록하세요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
 }
 function editForm(r=null,kind="task",day=""){
+ if(r?.is_cardnews){run(()=>cnDetails(r.id));return;}
  if(kind==="room"){if(r)run(()=>roomDetails(r.id));else roomOpenForm();return;}
  const timed=["schedule","meeting","room"].includes(kind), workflow=["task","request"].includes(kind);
  const targetOnly=!!r&&kind==="request"&&!isAdmin()&&r.team_id!==me.team_id&&requestTeamMember(me.team_id,r.target_team_id);
@@ -815,6 +1019,7 @@ async function assignRequest(r,id,action){
 }
 function safeLink(label,url){return /^https?:\/\//i.test(url||"")?el("a",{href:url,target:"_blank",rel:"noopener noreferrer"},label):null;}
 async function details(r){
+ if(r.is_cardnews)return cnDetails(r.id);
  if(r.kind==="room")return roomDetails(r.id);
  const body=el("div",{class:"form"});
  body.append(el("div",{class:"row"},el("span",{class:"pill "+r.kind},kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
