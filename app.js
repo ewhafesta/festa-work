@@ -1027,12 +1027,14 @@ function scheduleChecklistDay(){
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)updateChecklistDay();});
 scheduleChecklistDay();
 async function teamSpacePage(main){
- const allowed=teams.filter(t=>t.unit_type!=="leadership"||["chair","vice"].includes(t.id));
+ const leadership=["chair","vice"].includes(me.job_title);
+ const allowed=teams.filter(t=>t.unit_type!=="leadership"||t.id==="chair");
+ const spaceLabel=id=>id==="chair"?"위원장·부위원장":team(id);
  if(me.job_title==="chair"){
-  if(!allowed.some(t=>t.id===spaceTeam))spaceTeam=allowed.find(t=>t.id===me.team_id)?.id||allowed[0]?.id||"";
- }else spaceTeam=me.team_id;
+  if(!allowed.some(t=>t.id===spaceTeam))spaceTeam="chair";
+ }else spaceTeam=leadership?"chair":me.team_id;
  header(main,"팀공간","개인 할 일과 팀 담벼락을 한곳에서 확인하세요.");
- if(me.job_title==="chair")main.append(field("열람할 팀",select(allowed.map(t=>[t.id,team(t.id)]),spaceTeam,{onchange:e=>{spaceTeam=e.target.value;render();}})));
+ if(me.job_title==="chair")main.append(field("열람할 팀",select(allowed.map(t=>[t.id,spaceLabel(t.id)]),spaceTeam,{onchange:e=>{spaceTeam=e.target.value;render();}})));
  const layout=el("div",{class:"team-space-layout"}),checkPanel=el("section",{class:"panel space-checklist"}),wall=el("section",{class:"panel space-wall"});
  main.append(layout);layout.append(checkPanel,wall);
  const refreshSpace=()=>{if(main.isConnected)render();};
@@ -1064,25 +1066,62 @@ async function teamSpacePage(main){
   }
  };
  drawChecks();
- const {data:posts,error:we}=await db.from("portal_team_wall").select("*").eq("team_id",spaceTeam).order("created_at",{ascending:false}).limit(200);
+ const shared=spaceTeam==="chair";
+ let wallQuery=db.from("portal_team_wall").select("*").eq("team_id",spaceTeam).eq("shared_leadership",shared);
+ const {data:posts,error:we}=await wallQuery.order("created_at",{ascending:false}).limit(200);
  if(!main.isConnected)return;
- wall.append(el("h2",{},team(spaceTeam)+" 담벼락"));
+ wall.append(el("h2",{},spaceLabel(spaceTeam)+" 담벼락"),el("p",{class:"meta"},"말풍선을 누르면 글 전체를 볼 수 있어요."));
  if(we){wall.append(el("p",{class:"error"},errorText(we)));return;}
- if(spaceTeam===me.team_id){
-  const text=el("textarea",{maxLength:1000,rows:3,required:true,placeholder:"팀에 공유할 내용을 적어 주세요"}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"글 올리기");
+ const canPost=spaceTeam===me.team_id||(leadership&&spaceTeam==="chair");
+ const showPost=post=>{
+  const body=el("div",{class:"form"},el("p",{class:"wall-body"},post.body),
+   el("p",{class:"meta"},member(post.author_id)+" · "+fmt(post.created_at)));
+  if(post.author_id===me.id)body.append(btn("내 글 삭제",()=>run(async()=>{
+   if(!window.confirm("이 담벼락 글을 삭제할까요?"))return;
+   const {error}=await db.from("portal_team_wall").delete().eq("id",post.id);
+   if(error)throw error;closeModal();refreshSpace();
+  }),"btn danger"));
+  dialog("담벼락 글",body);
+ };
+ const bubbles=el("div",{class:"team-bubble-field","aria-label":"담벼락 말풍선"}),pager=el("div");
+ let bubblePage=1;
+ const drawBubbles=()=>{
+  const total=Math.max(1,Math.ceil((posts||[]).length/6));
+  bubblePage=Math.min(bubblePage,total);bubbles.replaceChildren();pager.replaceChildren();
+  const current=(posts||[]).slice((bubblePage-1)*6,bubblePage*6);
+  if(!current.length)bubbles.append(el("p",{class:"bubble-empty"},"아직 말풍선이 없어요. 첫 글을 남겨 보세요."));
+  for(const post of current){
+   const shade=["mint","cream","sky","peach"][Array.from(post.id).reduce((n,c)=>n+c.charCodeAt(0),0)%4];
+   bubbles.append(el("button",{type:"button",class:"team-bubble "+shade,onclick:()=>showPost(post)},
+    el("span",{class:"team-bubble-text"},post.body),el("small",{},member(post.author_id))));
+  }
+  if(total>1)pager.append(cnPager(bubblePage,total,n=>{bubblePage=n;drawBubbles();}));
+ };
+ drawBubbles();wall.append(bubbles,pager);
+ if(canPost){
+  const text=el("textarea",{maxLength:1000,rows:2,required:true,placeholder:"팀에 공유할 내용을 적어 주세요"}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"말풍선 올리기");
   wall.append(el("form",{class:"form",onsubmit:async e=>{
    e.preventDefault();if(!text.value.trim())return;save.disabled=true;
-   const {error}=await db.from("portal_team_wall").insert({team_id:spaceTeam,author_id:me.id,body:text.value.trim()});
+   const {error}=await db.from("portal_team_wall").insert({team_id:spaceTeam,author_id:me.id,body:text.value.trim(),shared_leadership:shared});
    if(error){err.textContent=errorText(error);save.disabled=false;return;}refreshSpace();
   }},text,err,save));
  }
- if(!posts?.length)wall.append(el("p",{class:"empty"},"아직 담벼락 글이 없어요."));
- for(const post of posts||[])wall.append(el("article",{class:"wall-post"},
-  el("div",{class:"row between"},el("small",{class:"meta"},member(post.author_id)+" · "+fmt(post.created_at)),
-   post.author_id===me.id?btn("삭제",()=>run(async()=>{
-    if(!window.confirm("이 담벼락 글을 삭제할까요?"))return;
-    const {error}=await db.from("portal_team_wall").delete().eq("id",post.id);if(error)throw error;refreshSpace();
-   }),"btn small"):null),el("p",{class:"wall-body"},post.body)));
+ if(shared&&leadership){
+  const {data:oldPosts,error:oldError}=await db.from("portal_team_wall").select("*").eq("team_id",me.team_id).eq("shared_leadership",false).order("created_at",{ascending:false}).limit(200);
+  if(!main.isConnected)return;
+  if(oldError)wall.append(el("p",{class:"error"},errorText(oldError)));
+  else if(oldPosts?.length){
+   const history=el("details",{class:"team-wall-history"},el("summary",{},"이전 개인 담벼락 ("+oldPosts.length+")"));
+   const field=el("div",{class:"team-bubble-field"}),pages=el("div");let n=1;
+   const draw=()=>{
+    field.replaceChildren();pages.replaceChildren();
+    for(const post of oldPosts.slice((n-1)*6,n*6))field.append(el("button",{type:"button",class:"team-bubble cream",onclick:()=>showPost(post)},el("span",{class:"team-bubble-text"},post.body),el("small",{},member(post.author_id))));
+    if(oldPosts.length>6)pages.append(cnPager(n,Math.ceil(oldPosts.length/6),v=>{n=v;draw();}));
+   };
+   draw();history.append(field,pages);wall.append(history);
+  }
+ }
+
 }
 
 const festivalTypes=[["gaehwa","개화제"],["daedong","대동제"],["janhyang","잔향제"],["other","기타"]];

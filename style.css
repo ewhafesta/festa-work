@@ -809,3 +809,20 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .space-date .field{flex:1;min-width:0}
 .account-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0}
 .account-card .btn{align-self:flex-start}
+
+.team-bubble-field{height:360px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:14px 12px;align-items:center;padding:14px;overflow:hidden;border:1px solid #cbded0;border-radius:24px;background:radial-gradient(ellipse at 20% 15%,#fffdf2 0%,transparent 45%),linear-gradient(145deg,#e0f1e3,#eef7ec)}
+.team-bubble{--bubble:#d2ebd6;position:relative;min-width:0;height:82%;max-height:110px;padding:11px 13px;border:1px solid #8fb99b;border-radius:22px 22px 22px 7px;background:var(--bubble);color:#234d34;box-shadow:0 3px 6px #284e3020;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:4px;cursor:pointer;animation:team-bob 4s ease-in-out infinite alternate}
+.team-bubble:after{content:"";position:absolute;left:9px;bottom:-7px;width:13px;height:12px;background:var(--bubble);clip-path:polygon(0 0,100% 0,0 100%)}
+.team-bubble.cream{--bubble:#fff0c9;border-color:#d5b77a}.team-bubble.sky{--bubble:#dceef4;border-color:#9cbdc8}.team-bubble.peach{--bubble:#ffe1d5;border-color:#d5ab98}
+.team-bubble:nth-child(2n){animation-delay:-2s;animation-duration:4.8s}.team-bubble:nth-child(3n){animation-delay:-3s}
+.team-bubble-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-weight:650;line-height:1.3}
+.team-bubble small{font-size:.72rem;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bubble-empty{grid-column:1/-1;grid-row:1/-1;align-self:center;text-align:center;color:#46684d}
+@keyframes team-bob{from{transform:translateY(-3px) rotate(-.5deg)}to{transform:translateY(3px) rotate(.5deg)}}
+@media(prefers-reduced-motion:reduce){.team-bubble{animation:none}}
+@media(max-width:480px){.team-bubble-field{height:330px;padding:10px;gap:12px 8px}.team-bubble{padding:8px;font-size:.84rem}}
+.team-bubble:nth-child(3n+1){width:94%;justify-self:start}
+.team-bubble:nth-child(3n+2){width:90%;justify-self:end}
+.team-bubble:nth-child(3n){width:96%;justify-self:center}
+@keyframes team-bob{from{transform:translate(-2px,-4px) rotate(-.7deg)}to{transform:translate(3px,5px) rotate(.7deg)}}
+.team-wall-history{display:grid;gap:6px}.team-wall-history summary{cursor:pointer;color:#46684d}
