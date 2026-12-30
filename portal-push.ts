@@ -80,8 +80,8 @@ async function deliver(id: string, cfg: any) {
   if (!member?.active || member.removed_at || (member.suspended_until && (member.suspended_until === "infinity" || new Date(member.suspended_until) > new Date()))) return;
   const { data: subs } = await db.from("portal_push_subscriptions").select("id,subscription").eq("member_id", n.recipient_id);
   if (!subs?.length) return;
-  const labels: Record<string, string> = { tag: "업무에 태그되었어요", review: "업무 검토 요청이 왔어요", approved: "업무 검토가 완료되었어요", team_request: "우리 팀에 협업 요청이 왔어요", assignment: "협업 요청 담당자로 배정되었어요", accepted: "협업 요청이 수락되었어요", room_approved: "위원회실 예약이 승인되었어요", room_rejected: "위원회실 예약이 거절되었어요", room_cancelled: "위원회실 예약이 취소되었어요", cardnews_requested: "카드뉴스 기획안이 도착했어요", cardnews_assigned: "카드뉴스 제작 담당자로 배정되었어요", cardnews_production: "카드뉴스 제작이 시작되었어요", cardnews_feedback: "카드뉴스 시안 검토를 요청했어요", cardnews_revision: "카드뉴스 수정 요청이 왔어요", cardnews_complete: "카드뉴스가 최종 승인되었어요", cardnews_upload: "카드뉴스 업로드 상태가 변경되었어요", cardnews_updated: "카드뉴스 기획안이 변경되었어요", cardnews_cancelled: "카드뉴스 제작 요청이 취소되었어요", cardnews_comment: "카드뉴스에 의견이 등록되었어요" };
-  const payload = JSON.stringify({ title: "EFWork · " + labels[n.event_type], record_id: n.record_id, notification_id: n.id });
+  const labels: Record<string, string> = {comment:"내 글에 댓글이 달렸어요",reply:"내 댓글에 답글이 달렸어요",tag:"업무·회의에 태그되었어요",review:"업무 검토 요청이 왔어요",approved:"업무 검토가 완료되었어요",team_request:"우리 팀에 협업 요청이 왔어요",assignment:"협업 요청 담당자로 배정되었어요",accepted:"협업 요청이 수락되었어요",room_approved:"위원회실 예약이 승인되었어요",room_rejected:"위원회실 예약이 거절되었어요",room_cancelled:"위원회실 예약이 취소되었어요",cardnews_requested:"카드뉴스 기획안이 도착했어요",cardnews_assigned:"카드뉴스 제작 담당자로 배정되었어요",cardnews_production:"카드뉴스 제작이 시작되었어요",cardnews_feedback:"카드뉴스 시안 검토를 요청했어요",cardnews_revision:"카드뉴스 수정 요청이 왔어요",cardnews_complete:"카드뉴스가 최종 승인되었어요",cardnews_upload:"카드뉴스 업로드 상태가 변경되었어요",cardnews_updated:"카드뉴스 기획안이 변경되었어요",cardnews_cancelled:"카드뉴스 제작 요청이 취소되었어요",cardnews_comment:"카드뉴스에 의견이 등록되었어요"};
+  const payload = JSON.stringify({ title: "EFWork · " + (labels[n.event_type] || "새 업무 알림"), record_id: n.record_id, notification_id: n.id });
   let sent = false;
   for (const sub of subs) {
     try {

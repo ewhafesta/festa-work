@@ -1,7 +1,7 @@
 "use strict";
-const CACHE = "efwork-shell-v30";
+const CACHE = "efwork-shell-v31";
 const SDK = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js";
-const shell = ["./","./index.html","./style.css?v=27","./app.js?v=29","./artwork.svg?v=17","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png"];
+const shell = ["./","./index.html","./style.css?v=28","./app.js?v=30","./artwork.svg?v=17","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png"];
 const urls = new Set(shell.map(p=>new URL(p,self.location.href).href));
 self.addEventListener("install",event=>{
  event.waitUntil((async()=>{
@@ -38,7 +38,7 @@ self.addEventListener("fetch",event=>{
 
 self.addEventListener("push",event=>{
  let data={};try{data=event.data?.json()||{};}catch{}
- event.waitUntil(self.registration.showNotification(data.title||"EFWork 업무 알림",{
+ event.waitUntil(self.registration.showNotification(data.title&&!data.title.endsWith("undefined")?data.title:"EFWork 새 알림",{
   body:"EFWork에서 업무 내용을 확인하세요.",icon:new URL("./icon-192.png",self.location.href).href,
   badge:new URL("./icon-192.png",self.location.href).href,
   data:{record_id:data.record_id||null},tag:data.notification_id||undefined

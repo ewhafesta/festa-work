@@ -532,3 +532,12 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .post-assets .btn{justify-self:start;text-align:left}
 .meeting-tags{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px}
 @media(max-width:640px){.asset-link-row{grid-template-columns:minmax(0,1fr)}.asset-link-row .btn{justify-self:end}.asset-editor{padding:10px}}
+
+.comment-list,.comment-section,.comment-thread-item,.comment-form{min-width:0}
+.comment-list,.comment-thread-item{display:grid;gap:10px}
+.comment-replies{border-left:2px solid #bcd5c5;padding-left:12px;margin-left:12px}
+.comment-replies.deep{padding-left:6px;margin-left:4px}
+.comment .btn{margin-top:6px}
+.reply-box:empty{display:none}
+.reply-box{margin-top:12px}
+@media(max-width:640px){.comment-replies{padding-left:8px;margin-left:5px}.comment-replies.deep{padding-left:3px;margin-left:2px}}
