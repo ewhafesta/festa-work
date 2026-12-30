@@ -389,7 +389,7 @@ function render(){
  if(!me)return;
  const brand=el("button",{type:"button",class:"brand",onclick:()=>go("home")},el("span",{class:"brandmark"},el("img",{src:"icon-192.png",alt:""})),el("span",{},"EFWork"));
  const profile=el("details",{class:"profile-menu"},el("summary",{},el("span",{class:"avatar"},(me.name||"E").slice(0,1)),el("span",{class:"profile-name"},me.name)),
-  el("div",{class:"profile-pop"},el("strong",{},me.name),el("small",{},team(me.team_id)+" · "+jobLabel(me.job_title)),btn("내 상태메시지 수정",()=>run(openMyStatus),"btn small"),btn("내 글·댓글 모아보기",()=>run(myActivityDialog),"btn small"),btn("앱 설치",installApp,"btn small"),btn("앱 알림 설정",pushSettings,"btn small"),btn("비밀번호 변경",changePassword,"btn small"),btn("로그아웃",signout,"btn small")));
+  el("div",{class:"profile-pop"},el("strong",{},me.name),el("small",{},team(me.team_id)+" · "+jobLabel(me.job_title)),btn("내 회원정보",()=>run(openMyMemberInfo),"btn small"),btn("내 상태메시지 수정",()=>run(openMyStatus),"btn small"),btn("내 글·댓글 모아보기",()=>run(myActivityDialog),"btn small"),btn("앱 설치",installApp,"btn small"),btn("앱 알림 설정",pushSettings,"btn small"),btn("비밀번호 변경",changePassword,"btn small"),btn("로그아웃",signout,"btn small")));
  const topbar=el("header",{class:"topbar"},brand,el("nav",{class:"desktop-nav","aria-label":"업무 메뉴"},...visibleNav().map(([id,,label])=>navButton(id,label,"nav-link"))),
   el("button",{type:"button",class:"notification-bell","aria-label":"알림 보기",onclick:notificationInbox},icon("bell"),el("span",{id:"notification-count",class:"notification-count",hidden:!notifications.some(n=>!n.read_at)},notifications.filter(n=>!n.read_at).length||"")),profile);
  const primary=[["home","홈"],["calendar","캘린더"],["task","업무"],["meeting","회의"]];
@@ -2583,6 +2583,27 @@ async function adminCall(payload){
  const {data,error}=await db.functions.invoke("portal-admin",{body:payload});
  if(error){let msg=error.message;try{const res=await error.context.json();msg=res.error||msg;}catch{}throw Error(msg);}
  if(data?.error)throw Error(data.error);
+}
+async function openMyMemberInfo(){
+ const {data,error}=await db.from("portal_member_private").select("department,student_number,phone").eq("member_id",me.id).maybeSingle();
+ if(error)throw error;
+ const department=input("text",data?.department||"",{maxLength:100,placeholder:"예: 디자인학과",autocomplete:"organization-title"});
+ const student=input("text",data?.student_number||"",{maxLength:20,placeholder:"학번",autocomplete:"off"});
+ const phone=input("tel",data?.phone||"",{maxLength:25,placeholder:"예: 010-1234-5678",autocomplete:"tel"});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"회원정보 저장");
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();err.textContent="";
+  const number=student.value.trim(),tel=phone.value.trim();
+  if(number&&!/^[0-9A-Za-z-]{4,20}$/.test(number)){err.textContent="학번은 영문·숫자·하이픈으로 입력해 주세요.";return;}
+  if(tel&&(!/^[+0-9() .-]+$/.test(tel)||tel.replace(/\D/g,"").length<9||tel.replace(/\D/g,"").length>15)){err.textContent="전화번호를 확인해 주세요.";return;}
+  save.disabled=true;
+  try{
+   const {error}=await db.from("portal_member_private").upsert({member_id:me.id,department:department.value.trim()||null,student_number:number||null,phone:tel||null,updated_at:new Date().toISOString()},{onConflict:"member_id"});
+   if(error)throw error;closeModal();toast("회원정보를 저장했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("p",{class:"meta"},"학과·학번·전화번호는 본인 계정에서만 조회하고 수정할 수 있어요."),
+ field("학과",department),field("학번",student),field("전화번호",phone),err,save);
+ dialog("내 회원정보",form);
 }
 function accounts(main){
  header(main,"위원 관리","소속별 직책과 개인 계정을 관리하세요.",[btn("+ 위원 계정 발급",()=>accountForm(),"btn primary")]);
