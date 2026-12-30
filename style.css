@@ -678,3 +678,31 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .festival-group-grid .festival-time-event small{white-space:nowrap;text-overflow:ellipsis}
 .festival-group-grid .staff-event{background:#d1e9d7;border-color:#73a981}
 .onsite-code-result strong{letter-spacing:.22em;font-size:2rem}
+
+/* Campus map and building directory */
+.campus-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,300px);gap:16px;align-items:start}
+.campus-map-panel,.campus-side{background:#fff;border:1px solid #cbded0;border-radius:18px;padding:14px;min-width:0}
+.campus-map-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.campus-map-help,.campus-attribution{font-size:.78rem;color:#526b5a;margin:9px 0}
+.campus-attribution a{color:#32694a;text-decoration:underline}
+.campus-viewport{overflow:auto;max-height:75vh;border:1px solid #c6d7c7;border-radius:12px;background:#edf1e5;overscroll-behavior:contain}
+.campus-svg{display:block;width:100%;min-width:530px;height:auto;max-width:none}
+.campus-svg [data-building]{cursor:pointer;outline:none}
+.campus-svg [data-building]:hover .building-shape,.campus-svg [data-building]:focus .building-shape,.campus-svg .campus-active .building-shape{fill:#69ab7c;stroke:#174f32;stroke-width:2}
+.campus-svg [data-building]:hover .building-dot,.campus-svg [data-building]:focus .building-dot,.campus-svg .campus-active .building-dot{fill:#123f2a;stroke:#ffec9b;stroke-width:2.5}
+.campus-svg .building-hit{fill:transparent;pointer-events:all}
+.campus-side{display:grid;gap:10px}
+.campus-side h2,.campus-side h3,.campus-side p{margin:0}
+.campus-detail{display:grid;gap:9px;border-radius:12px;background:#eaf4ec;padding:12px;scroll-margin-top:80px}
+.campus-eyebrow{font-size:.75rem;font-weight:700;color:#38684b}
+.campus-directory{display:grid;gap:5px;max-height:48vh;overflow:auto}
+.campus-directory-item,.campus-program-button{border:1px solid #d3e2d5;border-radius:9px;background:#f6faf6;color:#214c31;text-align:left;padding:9px 10px;cursor:pointer}
+.campus-directory-item.selected,.campus-program-button:hover{background:#d3e9d8;border-color:#77a783}
+@media(max-width:760px){
+ .campus-layout{display:flex;flex-direction:column;gap:10px}
+ .campus-map-panel,.campus-side{width:100%;box-sizing:border-box;padding:10px}
+ .campus-viewport{max-height:57vh}
+ .campus-directory{max-height:30vh}
+}
+
+.campus-svg .building-name{display:none}.campus-svg.show-building-names .building-name,.campus-svg .campus-active .building-name{display:block}
