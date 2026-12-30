@@ -49,7 +49,7 @@ const readCalendarScope=()=>{
 };
 let calendarScope=readCalendarScope();
 const priorities = {low:"낮음",normal:"보통",high:"높음"};
-const nav = [["home","⌂","대시보드"],["notices","!","공지사항"],["festival","✦","축제 정보"],["organization","◎","조직도·비상연락망"],["calendar","▦","캘린더"],["task","✓","팀별 업무"],["request","⇄","협업 요청"],["meeting","◷","회의 일정"],["room","▣","위원회실 예약"],["attendance","✓","출석"],["accounts","♙","위원 관리"]];
+const nav = [["home","⌂","대시보드"],["notices","!","공지사항"],["festival","✦","축제 정보"],["calendar","▦","캘린더"],["task","✓","팀별 업무"],["request","⇄","협업 요청"],["meeting","◷","회의 일정"],["room","▣","위원회실 예약"],["attendance","✓","출석"],["organization","◎","조직도·비상연락망"],["accounts","♙","위원 관리"]];
 let me=null, teams=[], members=[], records=[], page=location.hash.startsWith("#calendar/")?"calendar":"home", month=new Date(), filterTeam="", filterStatus="", toastTimer;
 let meetingWeek=null, selectedCalendarDay=null;
 let notifications=[], notificationChannel=null, pendingRecordHandled=false;
@@ -257,7 +257,7 @@ function icon(id){
 function art(id){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),use=document.createElementNS(ns,"use");
  svg.setAttribute("viewBox",id==="hero"?"0 0 400 240":"0 0 160 110");svg.setAttribute("class","artwork");svg.setAttribute("aria-hidden","true");
- use.setAttribute("href","./artwork.svg?v=13#"+id);svg.append(use);return svg;
+ use.setAttribute("href","./artwork.svg?v=16#"+id);svg.append(use);return svg;
 }
 const visibleNav=()=>nav.filter(([id])=>id!=="accounts"||isAdmin());
 function navButton(id,label,cls=""){
@@ -294,10 +294,10 @@ function active(r){return !["done","cancelled"].includes(r.status);}
 function home(main){
  const date=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"long"}).format(new Date());
  main.append(el("section",{class:"welcome"},el("div",{class:"welcome-copy"},el("div",{class:"eyebrow"},"EFWORK · "+date),el("h1",{},me.name+" 위원님, 안녕하세요"),el("p",{},"오늘의 일정과 우리 팀의 업무를 확인하세요."),el("div",{class:"actions"},btn("공지사항",()=>go("notices"),"btn primary"),btn("↻ 새로고침",refresh,"btn soft"))),el("div",{class:"welcome-art"},art("hero"))));
- const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["협업 요청","request","제작 요청과 협업 진행","request"],["회의 일정","meeting","참석 여부와 주간회의일정","meeting"],["위원회실 예약","room","신청·승인 및 시간별 사용 현황","room"],["출석","attendance","전체·팀 회의 4자리 출석 인증","attendance"]];
+ const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["협업 요청","request","제작 요청과 협업 진행","request"],["회의 일정","meeting","참석 여부와 주간회의일정","meeting"],["위원회실 예약","room","신청·승인 및 시간별 사용 현황","room"],["출석","attendance","전체·팀 회의 4자리 출석 인증","attendance"],["조직도·비상연락망","organization","위원회 구성과 비상 연락처","organization"]];
  if(isAdmin())stats.push(["위원 관리","accounts","위원 계정과 권한 관리","accounts"]);
  main.append(el("section",{class:"section"},el("div",{class:"row between sectionhead"},el("h2",{},"업무 바로가기")),el("div",{class:"shortcut-grid"},...stats.map(([label,id,desc,target])=>
-  el("button",{type:"button",class:"shortcut shortcut-"+id,onclick:()=>go(target)},el("span",{class:"shortcut-icon"},icon(id)),el("span",{class:"shortcut-copy"},el("strong",{},label),el("small",{},desc)),el("span",{class:"shortcut-art"},id==="attendance"?icon("attendance"):art(id)))))));
+  el("button",{type:"button",class:"shortcut shortcut-"+id,onclick:()=>go(target)},el("span",{class:"shortcut-icon"},icon(id)),el("span",{class:"shortcut-copy"},el("strong",{},label),el("small",{},desc)),el("span",{class:"shortcut-art"},art(id)))))));
  const upcoming=records.filter(r=>r.start_at&&(r.kind!=="meeting"||showMeeting(r))&&(r.kind!=="room"||["doing","done"].includes(r.status))&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
  const mine=records.filter(r=>["task","request"].includes(r.kind)&&active(r)&&(requestTeamMember(me.team_id,r.team_id)||requestTeamMember(me.team_id,r.target_team_id)||r.assignee_id===me.id)).slice(-6).reverse();
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));

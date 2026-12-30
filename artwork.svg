@@ -61,4 +61,16 @@
  <ellipse cx="83" cy="97" rx="47" ry="6" fill="#6ab191" opacity=".2" filter="url(#shadow)"/>
  <g transform="translate(28 18) rotate(-8 46 36)"><rect x="4" y="5" width="94" height="67" rx="11" fill="url(#edge)"/><rect width="94" height="67" rx="11" fill="url(#paper)"/><circle cx="26" cy="25" r="10" fill="url(#face)"/><path d="M10 52q1-17 16-17t16 17Z" fill="url(#face)"/><path d="M51 23h30M51 35h25M51 47h18" stroke="#97e2c0" stroke-width="4" stroke-linecap="round"/></g><use xlink:href="#spark" transform="translate(135 20) scale(.55)"/>
 </symbol>
+<symbol id="attendance" viewBox="0 0 160 110">
+ <ellipse cx="83" cy="97" rx="47" ry="6" fill="#397b58" opacity=".23" filter="url(#shadow)"/>
+ <g transform="translate(39 12) rotate(-7 40 42)">
+  <rect x="5" y="8" width="76" height="84" rx="12" fill="url(#edge)"/>
+  <rect width="76" height="84" rx="12" fill="url(#paper)" stroke="#fff" stroke-width="2"/>
+  <rect x="22" y="-5" width="32" height="16" rx="6" fill="#174f40"/>
+  <path d="M15 24h27M15 34h23M15 44h16" stroke="#76b88e" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="55" cy="61" r="22" fill="#174f40" stroke="#e8f5e9" stroke-width="3"/>
+  <path d="M44 61l8 8 15-18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+ </g>
+ <use href="#spark" transform="translate(125 20) scale(.65)"/>
+</symbol>
 </svg>
