@@ -103,20 +103,46 @@ small,.muted,.meta{color:var(--muted)}
 .candidate{display:grid;gap:8px;padding:12px;border-left:3px solid #a7ceb0;background:#f2f9f6;border-radius:7px 13px 13px 7px}
 .candidate .btn,.meeting-card .btn{white-space:normal}
 .planner-range{margin:0 0 12px}
-.week-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:15px;background:white}
-.week-grid{min-width:850px}
-.week-head,.week-body{display:grid;grid-template-columns:62px repeat(7,minmax(0,1fr))}
-.week-head{background:#e9f4ef;font-size:.8rem;font-weight:700;text-align:center}
-.week-head>div{padding:10px 3px;border-right:1px solid var(--line)}
-.week-head .current-day{background:#def4ea;color:#438567}
-.time-rail,.week-day{position:relative;min-width:0}
-.time-rail{background:#f3faf7;border-right:1px solid var(--line)}
-.time-rail span{position:absolute;right:7px;font-size:.72rem;color:var(--muted);line-height:1.2;padding-top:3px}
-.week-day{border-right:1px solid var(--line);background-image:linear-gradient(to bottom,var(--line) 1px,transparent 1px)}
-.week-event{position:absolute;display:flex;flex-direction:column;align-items:flex-start;gap:1px;overflow:hidden;text-align:left;border:0;border-left:3px solid;border-radius:5px;padding:3px 5px;color:var(--ink);line-height:1.15;z-index:1}
-.week-event strong,.week-event small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.week-event strong{font-size:.8rem}.week-event small{font-size:.68rem}
-.week-event.finished{opacity:.75}
+.weekly-meetings{min-width:0}
+.week-scroll{width:100%;border:1px solid var(--line);border-radius:15px;background:white;overflow:hidden}
+.week-grid{width:100%;min-width:0}
+.week-head,.week-body{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.week-head{background:#e9f4ef;font-size:.83rem;font-weight:700;text-align:center;border-bottom:1px solid var(--line)}
+.week-head>div{min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 2px;border-right:1px solid var(--line)}
+.week-head>div:last-child,.week-day:last-child{border-right:0}
+.week-weekday{font-size:.82rem;line-height:1.2}
+.week-date{font-size:.82rem;line-height:1.2;color:var(--muted);font-variant-numeric:tabular-nums}
+.week-head .sunday .week-weekday{color:#b64c60}.week-head .saturday .week-weekday{color:#426e9c}
+.week-head .current-day{background:#cde9da;color:var(--dark)}
+.week-head .current-day .week-date{color:var(--dark);font-weight:800}
+.week-day{min-width:0;min-height:150px;display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:6px;border-right:1px solid var(--line)}
+.week-day.current-day{background:#f3faf6}
+.week-event{width:100%;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;border:0;border-top:3px solid var(--accent);border-radius:7px;padding:7px 6px;color:var(--ink);line-height:1.35}
+.week-event:hover{filter:brightness(.96)}
+.week-title{display:block;width:100%;font-size:.86rem;font-weight:750;overflow-wrap:anywhere;word-break:normal}
+.week-time{display:flex;flex-wrap:wrap;align-items:baseline;gap:0;max-width:100%;font-size:.75rem;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.3}
+.week-time>span{white-space:nowrap}.week-until::before{content:"–"}
+.week-status{font-size:.69rem;line-height:1.1;white-space:nowrap}
+.week-event.finished{opacity:.8}
+.week-empty{text-align:center;color:#a7b8ae;font-size:1rem;line-height:1.2;padding-top:8px}
+.week-empty-message{margin-top:10px;text-align:center}
+@media(max-width:760px){
+ .panel.weekly-meetings{padding:8px;border-radius:16px}
+ .weekly-meetings .sectionhead{gap:8px;margin:5px 4px 10px}
+ .weekly-meetings .sectionhead h2{font-size:1.3rem}
+ .weekly-meetings .sectionhead .actions{gap:4px}
+ .weekly-meetings .sectionhead .btn.small{padding:6px 9px;font-size:.76rem}
+ .weekly-meetings .planner-range{margin:0 4px 10px;font-size:.76rem}
+ .week-scroll{border-radius:10px}
+ .week-head>div{padding:7px 0;gap:3px}
+ .week-weekday,.week-date{font-size:11px}
+ .week-day{padding:3px 1px;gap:4px;min-height:124px}
+ .week-event{padding:4px 2px;border-top-width:2px;border-radius:4px;gap:4px}
+ .week-title{font-size:11px;line-height:1.28;letter-spacing:-.02em}
+ .week-time{display:flex;flex-direction:column;align-items:flex-start;font-size:10px;line-height:1.23;letter-spacing:-.03em}
+ .week-until::before{content:"~";font-size:.85em}
+ .week-status{font-size:10px;letter-spacing:-.03em}
+}
 .form{display:grid;gap:15px}
 .field{display:grid;gap:6px;font-size:.9rem;font-weight:650}
 .field[hidden]{display:none}
@@ -193,11 +219,6 @@ dialog::backdrop{background:#27423678}
  .agenda-entry strong{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.92rem}
  .agenda-time{font-size:.78rem;font-weight:700;color:#4e8e71;white-space:nowrap}
  .agenda-entry small{font-size:.75rem;white-space:nowrap}
- .mobile-view-switch{display:flex;justify-content:flex-end;margin:6px 0 10px}
- .week-agenda{display:grid;gap:12px}
- .agenda-day{display:grid;gap:6px}
- .agenda-day h3{font-size:.9rem;color:var(--muted)}
- .planner-view:not(.show-grid) .week-scroll,.planner-view.show-grid .week-agenda{display:none}
  .panel,.card,.meeting-card{padding:14px;border-radius:17px}
  .btn{min-height:42px;padding:9px 13px}
  .btn.small{min-height:36px}
