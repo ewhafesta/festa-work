@@ -80,7 +80,7 @@ async function deliver(id: string, cfg: any) {
   if (!member?.active || member.removed_at || (member.suspended_until && (member.suspended_until === "infinity" || new Date(member.suspended_until) > new Date()))) return;
   const { data: subs } = await db.from("portal_push_subscriptions").select("id,subscription").eq("member_id", n.recipient_id);
   if (!subs?.length) return;
-  const labels: Record<string, string> = { tag: "업무에 태그되었어요", review: "업무 검토 요청이 왔어요", approved: "업무 검토가 완료되었어요" };
+  const labels: Record<string, string> = { tag: "업무에 태그되었어요", review: "업무 검토 요청이 왔어요", approved: "업무 검토가 완료되었어요", team_request: "우리 팀에 협업 요청이 왔어요", assignment: "협업 요청 담당자로 배정되었어요", accepted: "협업 요청이 수락되었어요" };
   const payload = JSON.stringify({ title: "EFWork · " + labels[n.event_type], record_id: n.record_id, notification_id: n.id });
   let sent = false;
   for (const sub of subs) {

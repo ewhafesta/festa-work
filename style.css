@@ -234,3 +234,15 @@ dialog::backdrop{background:#27423678}
 .date-choices{display:flex;flex-wrap:wrap;gap:7px}
 .date-control{gap:8px}
 @media(max-width:760px){.topbar{gap:10px}.notification-bell{margin-left:auto}.profile-menu{margin-left:0}}
+
+/* Keep the close control visible while the dialog content scrolls. */
+dialog{scroll-padding-top:64px;overscroll-behavior:contain}
+.dialoghead{position:sticky;top:0;z-index:5;background:#fbfefd;padding:8px 0 12px;border-bottom:1px solid var(--line);margin-top:-8px}
+.dialoghead h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.dialog-close{display:grid;place-items:center;flex:none;width:40px;height:40px;border:1px solid var(--line);border-radius:50%;background:#e8f6f0;color:#174f40;font-size:27px;line-height:1;cursor:pointer}
+.dialog-close:hover{background:#d3e9dd}
+.link-editor{gap:8px}
+.link-rows{display:grid;gap:8px}
+.link-row{display:flex;align-items:center;gap:8px}
+.link-row input{flex:1;min-width:0}
+.link-editor>.btn{justify-self:start}
