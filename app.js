@@ -257,7 +257,7 @@ function icon(id){
 function art(id){
  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),use=document.createElementNS(ns,"use");
  svg.setAttribute("viewBox",id==="hero"?"0 0 400 240":"0 0 160 110");svg.setAttribute("class","artwork");svg.setAttribute("aria-hidden","true");
- use.setAttribute("href","./artwork.svg?v=16#"+id);svg.append(use);return svg;
+ use.setAttribute("href","./artwork.svg?v=17#"+id);svg.append(use);return svg;
 }
 const visibleNav=()=>nav.filter(([id])=>id!=="accounts"||isAdmin());
 function navButton(id,label,cls=""){
