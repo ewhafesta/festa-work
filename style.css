@@ -801,3 +801,11 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .cheer-spark{color:#507c58;font-size:.9rem}
 .cheer-delete{border:0;background:transparent;color:#526e59;font-size:.7rem;padding:4px 0;cursor:pointer;text-decoration:underline}
 @media(max-width:760px){.cheer-wall{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 8px}.cheer-bubble{padding:10px;font-size:.84rem;border-radius:17px 17px 17px 6px}}
+
+/* Date-based personal checklist */
+.space-add input,.space-check-row label{text-align:left}
+.space-check-row label{justify-content:flex-start}
+.space-date{display:flex;align-items:flex-end;gap:8px;margin:12px 0}
+.space-date .field{flex:1;min-width:0}
+.account-card{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0}
+.account-card .btn{align-self:flex-start}
