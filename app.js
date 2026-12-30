@@ -33,13 +33,19 @@ const calendarScopes = [["all","축준위 전체"],["leaders","팀장단"],["boo
 const promotionParts = [["design","디자인MD파트"],["media","미디어파트"],["pr","홍보기획파트"]];
 const scopeLabel = id => [...calendarScopes,...promotionParts].find(([key])=>key===id)?.[1]||"축준위 전체";
 const canViewLeaders = () => ["chair","vice","team_lead","part_lead"].includes(me?.job_title);
+const seesAllTeams = () => ["chair","vice"].includes(me?.job_title);
+const ownParent = () => teams.find(t=>t.id===me?.team_id)?.parent_id;
+const canViewScope = id => (id==="overview"?seesAllTeams():seesAllTeams()||id==="all"||(id==="leaders"&&canViewLeaders())||id===me?.team_id||id===ownParent());
+const meetingTagOptions = [...calendarScopes.filter(([id])=>!["all","leaders"].includes(id)),...promotionParts];
+const hasMyMeetingTag = r => (r.meeting_team_ids||[]).some(id=>id===me?.team_id||id===ownParent());
+const showMeeting = r => seesAllTeams()||hasMyMeetingTag(r);
 const calendarStatus = status => calendarStatuses[status]||"확정";
 const timedKind = kind => ["schedule","meeting","room"].includes(kind);
 const calendarColor = id => ({all:"#174f40",leaders:"#55657d",design:"#b36580",media:"#7464ae",pr:"#a46c35",promotion:"#bc6480"}[id]||teams.find(t=>t.id===id)?.color||"#174f40");
-const scopeOptions = () => [...calendarScopes,...promotionParts].filter(([id])=>id!=="leaders"||canViewLeaders());
+const scopeOptions = () => [...calendarScopes,...promotionParts].filter(([id])=>canViewScope(id));
 const readCalendarScope=()=>{
  const id=location.hash.match(/^#calendar\/([a-z]+)$/)?.[1];
- return [...calendarScopes,...promotionParts].some(([key])=>key===id)?id:"all";
+ return id==="overview"||[...calendarScopes,...promotionParts].some(([key])=>key===id)?id:"all";
 };
 let calendarScope=readCalendarScope();
 const priorities = {low:"낮음",normal:"보통",high:"높음"};
@@ -163,18 +169,19 @@ function cards(list){return list.length?el("div",{class:"grid"},...list.map(card
 function active(r){return !["done","cancelled"].includes(r.status);}
 function home(main){
  header(main,me.name+" 위원님, 안녕하세요","위원회 일정과 팀별 진행 상황을 한눈에 확인하세요.",[btn("+ 새 항목",()=>editForm(null,"task"),"btn primary")]);
- const stats=[["진행할 업무",records.filter(r=>r.kind==="task"&&active(r)).length,"task"],["협업 요청",records.filter(r=>r.kind==="request"&&active(r)).length,"request"],["예정 회의",records.filter(r=>r.kind==="meeting"&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).length,"meeting"],["오늘 일정",records.filter(r=>r.start_at&&seoulDay(new Date(r.start_at))===today()&&r.status!=="cancelled").length,"calendar"]];
+ const stats=[["진행할 업무",records.filter(r=>r.kind==="task"&&active(r)).length,"task"],["협업 요청",records.filter(r=>r.kind==="request"&&active(r)).length,"request"],["예정 회의",records.filter(r=>r.kind==="meeting"&&showMeeting(r)&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).length,"meeting"],["오늘 일정",records.filter(r=>r.start_at&&seoulDay(new Date(r.start_at))===today()&&r.status!=="cancelled").length,"calendar"]];
  main.append(el("div",{class:"grid stats"},...stats.map(([l,n,p])=>el("button",{class:"card stat",type:"button",onclick:()=>go(p)},el("small",{},l),el("strong",{},n)))));
- const upcoming=records.filter(r=>r.start_at&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
+ const upcoming=records.filter(r=>r.start_at&&(r.kind!=="meeting"||showMeeting(r))&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
  const mine=records.filter(r=>["task","request"].includes(r.kind)&&active(r)&&(r.team_id===me.team_id||r.target_team_id===me.team_id||r.assignee_id===me.id)).slice(-6).reverse();
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));
- const progress=teams.filter(t=>t.unit_type!=="parent").map(t=>{let rs=records.filter(r=>r.team_id===t.id&&["task","request"].includes(r.kind)&&r.status!=="cancelled");return [t,rs.length,rs.length?Math.round(rs.reduce((s,r)=>s+(r.status==="done"?100:r.progress||0),0)/rs.length):0];});
+ const progress=teams.filter(t=>t.unit_type!=="parent"&&(seesAllTeams()||t.id===me.team_id)).map(t=>{let rs=records.filter(r=>r.team_id===t.id&&["task","request"].includes(r.kind)&&r.status!=="cancelled");return [t,rs.length,rs.length?Math.round(rs.reduce((s,r)=>s+(r.status==="done"?100:r.progress||0),0)/rs.length):0];});
  main.append(el("section",{class:"panel section"},el("h2",{class:"sectionhead"},"팀별 진행률"),el("div",{class:"grid split"},...progress.map(([t,n,p])=>el("div",{},el("div",{class:"row between"},el("strong",{},team(t.id)),el("small",{},n?p+"% · "+n+"건":"등록 없음")),el("div",{class:"progress"},el("i",{style:{width:p+"%"}})))))));
 }
 function listPage(main,kind){
  const desc={task:"팀별 업무와 담당자, 진행률을 공유하세요.",request:"다른 팀에 제작과 협업을 요청하고 진행 상황을 확인하세요.",meeting:"회의 시간을 공유하고 참석 가능 여부를 모아 보세요.",room:"위원회실 사용 시간을 확인하고 예약하세요."};
  header(main,kinds[kind],desc[kind],[btn("+ "+kinds[kind]+" 등록",()=>editForm(null,kind),"btn primary")]);
- const ts=select([["","모든 팀"],...teamOptions()],filterTeam,{onchange:e=>{filterTeam=e.target.value;render();}});
+ const availableTeams=kind==="task"&&!seesAllTeams()?teamOptions().filter(([id])=>id===me.team_id):teamOptions();
+ const ts=select([["","모든 팀"],...availableTeams],filterTeam,{onchange:e=>{filterTeam=e.target.value;render();}});
  const st=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;render();}});
  main.append(el("div",{class:"filters"},ts,st));
  let rs=records.filter(r=>r.kind===kind&&(!filterTeam||r.team_id===filterTeam||r.target_team_id===filterTeam)&&(!filterStatus||r.status===filterStatus)).reverse();
@@ -203,7 +210,7 @@ function meetings(main){
  if(!meetingWeek)meetingWeek=mondayOf(today());
  header(main,"회의 일정","참석 가능 시간을 모으고 확정된 회의를 주간 시간표에서 확인하세요.",
   [btn("+ 회의 등록",()=>editForm(null,"meeting"),"btn primary")]);
- const pending=records.filter(r=>r.kind==="meeting"&&r.status==="todo").sort((a,b)=>a.start_at.localeCompare(b.start_at));
+ const pending=records.filter(r=>r.kind==="meeting"&&r.status==="todo"&&showMeeting(r)).sort((a,b)=>a.start_at.localeCompare(b.start_at));
  const board=el("div",{class:"pending-board"});
  main.append(el("section",{class:"panel section"},el("div",{class:"row between sectionhead"},
   el("h2",{},"미확정 회의"),el("span",{class:"pill"},pending.length+"건")),board));
@@ -241,7 +248,7 @@ function meetings(main){
  run(loadBoard);
  const planner=el("section",{class:"panel section"});
  main.append(planner);weeklyPlanner(planner);
- const cancelled=records.filter(r=>r.kind==="meeting"&&r.status==="cancelled");
+ const cancelled=records.filter(r=>r.kind==="meeting"&&r.status==="cancelled"&&showMeeting(r));
  if(cancelled.length)main.append(el("details",{class:"panel section"},el("summary",{},"취소된 회의 · "+cancelled.length+"건"),cards(cancelled)));
 }
 function confirmMeeting(r,slot){
@@ -258,7 +265,7 @@ function confirmMeeting(r,slot){
 }
 function weeklyPlanner(container){
  const days=Array.from({length:7},(_,i)=>addDays(meetingWeek,i));
- const confirmed=records.filter(r=>r.kind==="meeting"&&["doing","done"].includes(r.status));
+ const confirmed=records.filter(r=>r.kind==="meeting"&&["doing","done"].includes(r.status)&&showMeeting(r));
  const segments=days.map(key=>{
   const start=dayStart(key),end=start+86400000;
   return confirmed.filter(r=>Date.parse(r.start_at)<end&&Date.parse(r.end_at)>start).map(r=>({r,
@@ -295,7 +302,9 @@ function weeklyPlanner(container){
 }
 function recordScope(r){return timedKind(r.kind)?(r.calendar_scope||"all"):(r.team_id||"all");}
 function matchesCalendar(r,scope){
+ if(scope==="overview")return true;
  const rs=recordScope(r);
+ if(r.kind==="meeting"&&scope!=="all"&&scope!=="leaders"&&(r.meeting_team_ids||[]).some(id=>id===scope||teams.find(t=>t.id===scope)?.parent_id===id||(scope==="promotion"&&promotionParts.some(([part])=>part===id))))return true;
  return rs===scope||(scope==="promotion"&&promotionParts.some(([id])=>id===rs));
 }
 function calendar(main){
@@ -303,12 +312,12 @@ function calendar(main){
  header(main,"캘린더","전체 일정과 회의, 위원회실 예약을 확인하세요.",canManageCalendar()?[btn("+ 일정 등록",()=>editForm(null,"schedule"),"btn primary")]:[]);
  const scopeButtons=items=>items.map(([id,label])=>el("button",{type:"button",class:"scope-button "+(calendarScope===id||(id==="promotion"&&promotionParts.some(([key])=>key===calendarScope))?"selected":""),"aria-pressed":String(calendarScope===id),onclick:()=>openCalendarScope(id)},
   el("span",{class:"scope-dot",style:{background:calendarColor(id)}}),label));
- if(calendarScope==="leaders"&&!canViewLeaders())calendarScope="all";
- main.append(el("div",{class:"scope-buttons","aria-label":"캘린더 선택"},...scopeButtons(calendarScopes.filter(([id])=>id!=="leaders"||canViewLeaders()))));
+ if(!canViewScope(calendarScope)){calendarScope="all";history.replaceState(null,"","#calendar/all");}
+ main.append(el("div",{class:"scope-buttons","aria-label":"캘린더 선택"},...scopeButtons([...(seesAllTeams()?[["overview","전체 모아보기"]]:[]),...calendarScopes.filter(([id])=>canViewScope(id))])));
  if(calendarScope==="promotion"||promotionParts.some(([id])=>id===calendarScope)){
-  main.append(el("div",{class:"scope-buttons parts","aria-label":"홍보디자인팀 파트 선택"},...scopeButtons([["promotion","전체 파트"],...promotionParts])));
+  main.append(el("div",{class:"scope-buttons parts","aria-label":"홍보디자인팀 파트 선택"},...scopeButtons([["promotion","전체 파트"],...promotionParts.filter(([id])=>canViewScope(id))])));
  }
- main.append(el("p",{class:"meta calendar-caption"},scopeLabel(calendarScope)+" 캘린더 · 이 캘린더에 등록된 일정만 표시해요."));
+ main.append(el("p",{class:"meta calendar-caption"},calendarScope==="overview"?"모든 팀의 일정을 표시해요.":scopeLabel(calendarScope)+" 캘린더 · 이 캘린더에 등록된 일정만 표시해요."));
  const shift=n=>{month=new Date(y,m+n,1);render();};
  main.append(el("div",{class:"row between sectionhead"},el("h2",{},y+"년 "+(m+1)+"월"),el("div",{class:"actions"},btn("‹",()=>shift(-1)),btn("오늘",()=>{month=new Date();render();}),btn("›",()=>shift(1)))));
  const grid=el("div",{class:"calendar"},...["일","월","화","수","목","금","토"].map(d=>el("div",{class:"weekday"},d)));
@@ -334,8 +343,21 @@ function editForm(r=null,kind="task",day=""){
  const target=select([["","요청받을 팀 선택"],...teamOptions()],r?.target_team_id||"",{required:kind==="request",disabled:!!r});
  const assignee=select([["","미지정"],...members.filter(m=>memberAvailable(m)).map(m=>[m.id,m.name+" · "+team(m.team_id)+" · "+jobLabel(m.job_title)])],r?.assignee_id||"");
  const status=select(Object.entries(timed?calendarStatuses:statuses),timed&&r?.status==="review"?"doing":r?.status||"todo");
- const defaultScope=page==="calendar"?calendarScope:(["chair","vice"].includes(me.team_id)?"all":me.team_id);
- const scope=select(scopeOptions(),r?.calendar_scope||defaultScope);
+ const defaultScope=page==="calendar"?(calendarScope==="overview"?"all":calendarScope):(["chair","vice"].includes(me.team_id)?"all":me.team_id);
+ const options=scopeOptions();
+ if(r?.calendar_scope&&!options.some(([id])=>id===r.calendar_scope))options.push([r.calendar_scope,scopeLabel(r.calendar_scope)]);
+ const scope=select(options,r?.calendar_scope||defaultScope);
+ const tagChecks=new Map();let tagsChanged=false;
+ const tagField=el("fieldset",{class:"meeting-tags"},el("legend",{},"회의 대상 팀 태그"),
+  el("p",{class:"meta"},"선택한 팀의 회의 일정에 표시돼요. 여러 팀을 선택할 수 있어요."));
+ const tagDefaults=id=>id==="all"?calendarScopes.filter(([key])=>!["all","leaders"].includes(key)).map(([key])=>key):id==="leaders"?(seesAllTeams()?[]:[me.team_id]):[id];
+ const selectedTags=r?.meeting_team_ids||tagDefaults(scope.value);
+ for(const [id,label] of meetingTagOptions){
+  const check=input("checkbox","",{checked:selectedTags.includes(id)});tagChecks.set(id,check);
+  check.addEventListener("change",()=>{tagsChanged=true;});
+  tagField.append(el("label",{class:"checkfield"},check,label));
+ }
+ scope.addEventListener("change",()=>{if(!tagsChanged&&!r){const ids=tagDefaults(scope.value);for(const [id,check] of tagChecks)check.checked=ids.includes(id);}});
  const customColor=input("checkbox","",{checked:!!r?.calendar_color});
  const defaultColor=()=>calendarColor(scope.value);
  const color=input("color",r?.calendar_color||defaultColor(),{disabled:!customColor.checked});
@@ -369,6 +391,8 @@ function editForm(r=null,kind="task",day=""){
    };
    if(!r)Object.assign(data,{kind,team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
    if(timed)data.calendar_scope=scope.value;
+   if(kind==="meeting")data.meeting_team_ids=[...tagChecks].filter(([,check])=>check.checked).map(([id])=>id);
+   if(kind==="meeting"&&!seesAllTeams()&&scope.value!=="leaders"&&!hasMyMeetingTag(data))throw Error("본인 팀이나 소속 홍보·디자인팀을 대상 팀에 포함해 주세요.");
    if(timed)data.calendar_color=customColor.checked?color.value:null;
    if(kind==="meeting"&&r?.confirmed_slot_id&&(status.value==="todo"||iso(start.value)!==new Date(r.start_at).toISOString()||iso(end.value)!==new Date(r.end_at).toISOString()))data.confirmed_slot_id=null;
    if(!data.title&&!targetOnly)throw Error("제목을 입력해 주세요.");
@@ -376,7 +400,7 @@ function editForm(r=null,kind="task",day=""){
    if(error)throw error;closeModal();await loadData();render();toast("저장했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},field("제목",title),field("내용",desc),field("담당 팀",teamSel),
- timed?field("표시할 캘린더",scope):null,timed?colorField:null,
+ timed?field("표시할 캘린더",scope):null,kind==="meeting"?tagField:null,timed?colorField:null,
  kind==="request"?field("요청받을 팀",target):null,
  timed?el("div",{class:"formrow"},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end)):null,
  timed?field("장소",loc):null,

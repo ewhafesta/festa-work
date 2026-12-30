@@ -47,3 +47,5 @@ input[type=color]{width:54px;height:38px;padding:3px;cursor:pointer}
 .week-event strong{font-size:.8rem}.week-event small{font-size:.68rem;color:#40574a}
 .week-event.finished{opacity:.75}
 @media(max-width:650px){.meeting-card{padding:11px}.week-scroll{margin:0 -3px}.planner-range{font-size:.78rem}}
+.meeting-tags{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.meeting-tags legend{font-weight:700;padding:0 5px}.meeting-tags p{grid-column:1/-1}.meeting-tags .checkfield{align-items:flex-start}
