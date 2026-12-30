@@ -53,7 +53,7 @@ const nav = [["home","⌂","대시보드"],["calendar","▦","캘린더"],["task
 let me=null, teams=[], members=[], records=[], page=location.hash.startsWith("#calendar/")?"calendar":"home", month=new Date(), filterTeam="", filterStatus="", toastTimer;
 let meetingWeek=null, selectedCalendarDay=null;
 let notifications=[], notificationChannel=null, pendingRecordHandled=false;
-const notificationLabels={tag:"업무에 태그되었어요",review:"업무 검토 요청이 왔어요",approved:"업무 검토가 완료되었어요",team_request:"우리 팀에 협업 요청이 왔어요",assignment:"협업 요청 담당자로 배정되었어요",accepted:"협업 요청이 수락되었어요"};
+const notificationLabels={tag:"업무에 태그되었어요",review:"업무 검토 요청이 왔어요",approved:"업무 검토가 완료되었어요",team_request:"우리 팀에 협업 요청이 왔어요",assignment:"협업 요청 담당자로 배정되었어요",accepted:"협업 요청이 수락되었어요",room_approved:"위원회실 예약이 승인되었어요",room_rejected:"위원회실 예약이 거절되었어요",room_cancelled:"위원회실 예약이 취소되었어요"};
 const isTeamReviewer=(r,m=me)=>!!m&&(["chair","vice"].includes(m.job_title)||(m.team_id===r.team_id&&["team_lead","part_lead"].includes(m.job_title)));
 const localDateOffset=n=>addDays(today(),n);
 async function loadNotifications(){
@@ -76,6 +76,7 @@ async function openNotification(n){
   const {error}=await db.from("portal_notifications").update({read_at:new Date().toISOString()}).eq("id",n.id);
   if(error)throw error;n.read_at=new Date().toISOString();updateNotificationBadge();
  }
+ if(n.event_type?.startsWith("room_")){closeModal();await roomDetails(n.record_id);return;}
  const r=records.find(x=>x.id===n.record_id);
  if(r){closeModal();await details(r);}else{closeModal();await loadData();const found=records.find(x=>x.id===n.record_id);if(found)await details(found);else toast("이 업무를 볼 권한이 없거나 삭제되었어요.");}
 }
@@ -85,14 +86,14 @@ function notificationInbox(){
  for(const n of notifications){
   const r=records.find(x=>x.id===n.record_id);
   body.append(el("button",{type:"button",class:"record "+(!n.read_at?"unread":""),onclick:()=>run(()=>openNotification(n))},
-   el("strong",{},notificationLabels[n.event_type]||"업무 알림"),el("span",{},r?.title||"업무 보기"),el("small",{},fmt(n.created_at))));
+   el("strong",{},notificationLabels[n.event_type]||"업무 알림"),el("span",{},r?.title||(n.event_type?.startsWith("room_")?"예약 상세 보기":"업무 보기")),el("small",{},fmt(n.created_at))));
  }
  dialog("알림",body);
 }
 async function pushSettings(){
  const supported="serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
  if(!supported){dialog("앱 알림 설정",el("p",{},"iPhone은 Safari에서 홈 화면에 추가한 EFWork 앱을 열어 알림을 켜 주세요. 지원되는 브라우저에서도 사용할 수 있어요."));return;}
- const status=el("p",{class:"meta"},"이 기기에서 업무 태그와 검토 알림을 받을 수 있어요.");
+ const status=el("p",{class:"meta"},"이 기기에서 업무 태그, 검토, 위원회실 예약 처리 알림을 받을 수 있어요.");
  const enable=btn("앱 알림 켜기",()=>run(async()=>{
   const permission=await Notification.requestPermission();if(permission!=="granted")throw Error("브라우저 설정에서 알림 권한을 허용해 주세요.");
   const reg=await navigator.serviceWorker.ready;
@@ -179,7 +180,7 @@ async function session(){
  render();
  if(!pendingRecordHandled){
   pendingRecordHandled=true;const id=new URLSearchParams(location.search).get("record");
-  if(id){const r=records.find(x=>x.id===id);if(r)run(()=>details(r));}
+  if(id){const r=records.find(x=>x.id===id);if(r)run(()=>details(r));else if(notifications.some(n=>n.record_id===id&&n.event_type?.startsWith("room_")))run(()=>roomDetails(id));}
  }
 }
 async function installApp(){
@@ -212,7 +213,7 @@ async function signout(){await run(async()=>{
   }catch{}
  }
  let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;if(notificationChannel){await db.removeChannel(notificationChannel);notificationChannel=null;}
- notifications=[];pendingRecordHandled=false;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
+ notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
 async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}
 function go(p){
  page=p;filterTeam="";filterStatus="";
@@ -270,7 +271,7 @@ function render(){
   el("button",{type:"button",class:"mobile-link "+(["request","room","accounts"].includes(page)?"active":""),onclick:moreMenu},icon("more"),el("span",{},"더보기")));
  const main=el("main",{class:"main"});
  app.replaceChildren(el("div",{class:"shell"},topbar,main,mobile));
- if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
+ if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="room")roomPage(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
 }
 function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EFWORK / WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
 function card(r){
@@ -285,11 +286,11 @@ function active(r){return !["done","cancelled"].includes(r.status);}
 function home(main){
  const date=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"long"}).format(new Date());
  main.append(el("section",{class:"welcome"},el("div",{class:"welcome-copy"},el("div",{class:"eyebrow"},"EFWORK · "+date),el("h1",{},me.name+" 위원님, 안녕하세요"),el("p",{},"오늘의 일정과 우리 팀의 업무를 확인하세요."),el("div",{class:"actions"},btn("캘린더 보기",()=>go("calendar"),"btn primary"),btn("↻ 새로고침",refresh,"btn soft"))),el("div",{class:"welcome-art"},art("hero"))));
- const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["협업 요청","request","제작 요청과 협업 진행","request"],["회의 일정","meeting","참석 여부와 주간회의일정","meeting"],["위원회실 예약","room","사용 시간 확인과 예약","room"]];
+ const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["협업 요청","request","제작 요청과 협업 진행","request"],["회의 일정","meeting","참석 여부와 주간회의일정","meeting"],["위원회실 예약","room","신청·승인 및 시간별 사용 현황","room"]];
  if(isAdmin())stats.push(["위원 관리","accounts","위원 계정과 권한 관리","accounts"]);
  main.append(el("section",{class:"section"},el("div",{class:"row between sectionhead"},el("h2",{},"업무 바로가기")),el("div",{class:"shortcut-grid"},...stats.map(([label,id,desc,target])=>
-  el("button",{type:"button",class:"shortcut",onclick:()=>go(target)},el("span",{class:"shortcut-icon"},icon(id)),el("span",{class:"shortcut-copy"},el("strong",{},label),el("small",{},desc)),el("span",{class:"shortcut-art"},art(id)))))));
- const upcoming=records.filter(r=>r.start_at&&(r.kind!=="meeting"||showMeeting(r))&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
+  el("button",{type:"button",class:"shortcut shortcut-"+id,onclick:()=>go(target)},el("span",{class:"shortcut-icon"},icon(id)),el("span",{class:"shortcut-copy"},el("strong",{},label),el("small",{},desc)),el("span",{class:"shortcut-art"},art(id)))))));
+ const upcoming=records.filter(r=>r.start_at&&(r.kind!=="meeting"||showMeeting(r))&&(r.kind!=="room"||["doing","done"].includes(r.status))&&r.status!=="cancelled"&&new Date(r.end_at)>new Date()).sort((a,b)=>a.start_at.localeCompare(b.start_at)).slice(0,6);
  const mine=records.filter(r=>["task","request"].includes(r.kind)&&active(r)&&(r.team_id===me.team_id||r.target_team_id===me.team_id||r.assignee_id===me.id)).slice(-6).reverse();
  main.append(el("div",{class:"grid split"},el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"다가오는 일정"),btn("캘린더",()=>go("calendar"),"btn small")),cards(upcoming)),el("section",{class:"panel"},el("div",{class:"row between sectionhead"},el("h2",{},"우리 팀 진행 항목")),cards(mine))));
 
@@ -413,12 +414,233 @@ function weeklyPlanner(container){
  container.append(el("div",{class:"week-scroll"},el("div",{class:"week-grid"},head,el("div",{class:"week-body"},...cols))));
  if(!count)container.append(el("p",{class:"meta week-empty-message"},"이 주에 확정된 회의가 없어요."));
 }
+const roomPurposes={team_meeting:"팀 회의",meeting:"미팅",team_work:"팀 업무",personal:"개인 사용",other:"기타"};
+const roomDecisions={pending:"승인 대기",approved:"예약 확정",rejected:"거절",withdrawn:"신청·예약 취소",revoked:"예약 취소"};
+const roomManager=()=>["chair","vice"].includes(me?.job_title);
+let roomDay=null,roomBoardTab="pending",roomBoardPage=1,roomOverview=null;
+const roomRange=r=>seoulDay(new Date(r.start_at))===seoulDay(new Date(r.end_at))?dayLabel(seoulDay(new Date(r.start_at)))+" "+timeLabel(r.start_at)+" ~ "+timeLabel(r.end_at):fmt(r.start_at)+" ~ "+fmt(r.end_at);
+const roomOwner=r=>[r.applicant,r.team_id?team(r.team_id):null].filter(Boolean).join(" · ")||"위원회실 사용";
+const roomTime=(ms,day)=>ms===dayStart(day)+86400000?"24:00":timeLabel(ms);
+const roomDuration=ms=>{const n=Math.round(ms/60000);return [Math.floor(n/60)?Math.floor(n/60)+"시간":"",n%60?n%60+"분":""].filter(Boolean).join(" ")||"0분";};
+function roomSegments(day,schedule){
+ const from=dayStart(day),to=from+86400000;
+ const occupied=(schedule||[]).filter(r=>r.decision==="approved"&&Date.parse(r.start_at)<to&&Date.parse(r.end_at)>from)
+  .map(r=>({start:Math.max(from,Date.parse(r.start_at)),end:Math.min(to,Date.parse(r.end_at)),reservation:r}))
+  .sort((a,b)=>a.start-b.start||a.end-b.end);
+ const spans=[];let cursor=from;
+ for(const slot of occupied){
+  if(slot.start>cursor)spans.push({start:cursor,end:slot.start,reservation:null});
+  spans.push(slot);cursor=Math.max(cursor,slot.end);
+ }
+ if(cursor<to)spans.push({start:cursor,end:to,reservation:null});
+ return spans;
+}
+const nextRoomStart=span=>Math.max(span.start,Math.ceil(Date.now()/60000)*60000);
+const roomOverlap=(start,end,schedule)=>!!schedule?.some(r=>r.decision==="approved"&&Date.parse(r.start_at)<end&&Date.parse(r.end_at)>start);
+function roomChooseSlot(span){
+ const start=nextRoomStart(span);
+ if(start>=span.end){toast("이미 지난 시간이에요.");return;}
+ roomForm({start,end:Math.min(start+3600000,span.end)});
+}
+function roomOpenForm(){
+ let day=roomDay&&roomDay>=today()?roomDay:today();
+ const schedule=roomOverview?.schedule||[];
+ const inWeek=roomOverview?.week===sundayOf(day);
+ if(inWeek){
+  const available=roomSegments(day,schedule).filter(s=>!s.reservation&&nextRoomStart(s)<s.end);
+  const prefer=day===today()?Date.now():dayStart(day)+9*3600000;
+  const free=available.find(s=>s.end>prefer)||available[0];
+  if(free){roomChooseSlot({...free,start:Math.max(free.start,free.end>prefer?prefer:free.start)});return;}
+ }
+ const defaultStart=day===today()?Math.ceil(Date.now()/1800000)*1800000:dayStart(day)+9*3600000;
+ roomForm({start:defaultStart,end:defaultStart+3600000});
+}
+function roomPage(main){
+ if(!roomDay)roomDay=today();
+ header(main,"위원회실 예약","사용 목적에 맞춰 예약을 신청하고 확정된 사용 시간을 확인하세요.",
+  [btn(roomManager()?"+ 바로 예약 등록":"+ 위원회실 사용 신청",roomOpenForm,"btn primary")]);
+ const board=el("section",{class:"panel section room-panel"},el("h2",{},"예약 신청 게시판"),el("p",{class:"meta"},"신청 현황을 불러오는 중이에요."));
+ const schedule=el("section",{class:"panel section room-panel"},el("h2",{},"시간별 사용 현황"),el("p",{class:"meta"},"확정된 예약을 불러오는 중이에요."));
+ main.append(board,schedule);
+ const requestedDay=roomDay;
+ run(async()=>{
+  try{
+   const {data,error}=await db.rpc("portal_room_overview",{p_day:requestedDay});
+   if(error)throw error;
+   if(!board.isConnected||roomDay!==requestedDay)return;
+   roomOverview={...data,week:sundayOf(requestedDay)};
+   drawRoomBoard(board,data);drawRoomSchedule(schedule,data);
+  }catch(e){
+   if(!board.isConnected)return;
+   const message=errorText(e);
+   board.replaceChildren(el("h2",{},"예약 신청 게시판"),el("p",{class:"error"},message),btn("다시 불러오기",()=>render(),"btn small"));
+   schedule.replaceChildren(el("h2",{},"시간별 사용 현황"),el("p",{class:"meta"},"예약 데이터를 불러오지 못했어요. 다시 시도해 주세요."));
+  }
+ });
+}
+function roomStatePill(r){return el("span",{class:"room-state "+r.decision},roomDecisions[r.decision]||"확인 필요");}
+function roomBoardCard(r){
+ const main=el("button",{type:"button",class:"room-request-main",onclick:()=>run(()=>roomDetails(r.id))},
+  el("div",{class:"room-card-top"},el("span",{class:"room-purpose"},roomPurposes[r.purpose]||"기타"),roomStatePill(r)),
+  el("h3",{},r.title),el("p",{class:"room-request-time"},roomRange(r)),el("p",{class:"meta"},roomOwner(r)),
+  r.reason?el("p",{class:"room-reason"}, "사유 · "+r.reason):null);
+ const actions=el("div",{class:"room-request-actions"});
+ if(roomManager()&&r.decision==="pending"){
+  actions.append(btn("승인",()=>roomDecisionDialog(r,"approve"),"btn small primary"),btn("거절",()=>roomDecisionDialog(r,"reject"),"btn small danger"));
+ }else if(r.is_mine&&r.decision==="pending"){
+  actions.append(btn("신청 취소",()=>roomDecisionDialog(r,"cancel"),"btn small"));
+ }
+ return el("article",{class:"room-request-card"},main,actions.children.length?actions:null);
+}
+function drawRoomBoard(board,data){
+ const tabs=[["pending","승인 대기",data.pending||[]],["recent","처리 완료",data.recent||[]],["mine","내 신청",data.mine||[]]];
+ const list=tabs.find(([key])=>key===roomBoardTab)?.[2]||[];
+ const pages=Math.max(1,Math.ceil(list.length/5));roomBoardPage=Math.max(1,Math.min(roomBoardPage,pages));
+ const tabbar=el("div",{class:"room-tabs","aria-label":"예약 신청 게시판 필터"},...tabs.map(([key,label,rows])=>
+  el("button",{type:"button",class:"room-tab "+(key===roomBoardTab?"selected":""),"aria-pressed":String(key===roomBoardTab),onclick:()=>{roomBoardTab=key;roomBoardPage=1;drawRoomBoard(board,data);}},label,el("span",{},rows.length))));
+ board.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"예약 신청 게시판"),el("span",{class:"room-state pending"},(data.pending||[]).length+"건 대기")),
+  el("p",{class:"meta room-board-note"},(roomManager()?"승인하면 예약이 확정되고, 거절할 때는 사유를 작성해 주세요.":"승인 대기 중에는 시간이 확정되지 않아요. 처리 결과는 알림에서 확인해 주세요.")+(roomBoardTab!=="pending"&&list.length===100?" · 최근 100건 표시":"")),
+  tabbar,
+  el("div",{class:"room-requests"},...(list.length?list.slice((roomBoardPage-1)*5,roomBoardPage*5).map(roomBoardCard):[el("p",{class:"empty"},"표시할 신청이 없어요.")])),
+  pages>1?el("div",{class:"room-pagination"},el("button",{type:"button",class:"btn small",disabled:roomBoardPage===1,onclick:()=>{roomBoardPage--;drawRoomBoard(board,data);}},"‹ 이전"),el("span",{class:"meta"},roomBoardPage+" / "+pages),el("button",{type:"button",class:"btn small",disabled:roomBoardPage===pages,onclick:()=>{roomBoardPage++;drawRoomBoard(board,data);}},"다음 ›")):null);
+}
+function drawRoomSchedule(schedule,data){
+ const week=sundayOf(roomDay),days=Array.from({length:7},(_,i)=>addDays(week,i));
+ const selectedDay=roomDay,rows=roomSegments(selectedDay,data.schedule),booked=rows.filter(s=>s.reservation);
+ const duration=booked.reduce((sum,s)=>sum+(s.end-s.start),0);
+ const pending=(data.pending||[]).filter(r=>Date.parse(r.start_at)<dayStart(selectedDay)+86400000&&Date.parse(r.end_at)>dayStart(selectedDay));
+ const setDay=key=>{if(!key)return;roomDay=key;if(sundayOf(key)===week)drawRoomSchedule(schedule,data);else render();};
+ const jump=input("date",selectedDay,{class:"room-date-picker","aria-label":"예약 현황 날짜 선택",onchange:e=>setDay(e.target.value)});
+ const weekStrip=el("div",{class:"room-week","aria-label":"주간 날짜 선택"},
+  ...days.map((key,i)=>{
+   const slots=roomSegments(key,data.schedule).filter(s=>s.reservation);
+   const minutes=slots.reduce((sum,s)=>sum+(s.end-s.start)/60000,0);
+   const dayClass=i===0?" sun":i===6?" sat":"";
+   return el("button",{type:"button",class:"room-weekday"+dayClass+(key===selectedDay?" selected":"")+(key===today()?" today":""),"aria-pressed":String(key===selectedDay),"aria-label":dayLabel(key)+" · 확정 "+slots.length+"건",onclick:()=>setDay(key)},
+    el("span",{class:"room-weeklabel"},["일","월","화","수","목","금","토"][i]),el("strong",{},Number(key.slice(5,7))+"/"+Number(key.slice(8,10))),
+    el("span",{class:"room-weekcount"},slots.length?slots.length+"건":"비어있음"),
+    el("span",{class:"room-mini-meter"},el("i",{style:{width:Math.min(100,minutes/1440*100)+"%"}})));
+  }));
+ const intervalBar=el("div",{class:"room-day-bar","aria-label":"24시간 사용 현황"},...rows.map(s=>
+  el("span",{class:s.reservation?"occupied":"free",style:{flex:String(s.end-s.start)},title:roomTime(s.start,selectedDay)+"~"+roomTime(s.end,selectedDay)+" "+(s.reservation?s.reservation.title:"예약 가능")})));
+ const slots=el("div",{class:"room-slots"},...rows.map(s=>{
+  const times=el("div",{class:"room-slot-time"},el("strong",{},roomTime(s.start,selectedDay)),el("span",{},"~ "+roomTime(s.end,selectedDay)),el("small",{},roomDuration(s.end-s.start)));
+  if(s.reservation){
+   const r=s.reservation;
+   return el("button",{type:"button",class:"room-slot occupied",onclick:()=>run(()=>roomDetails(r.id))},times,
+    el("div",{class:"room-slot-info"},el("span",{class:"room-state approved"},"예약 확정"),el("strong",{},r.title),el("small",{},roomPurposes[r.purpose]||"기타"," · ",roomOwner(r))),el("span",{class:"room-slot-arrow","aria-hidden":"true"},"›"));
+  }
+  const available=nextRoomStart(s)<s.end;
+  return el("div",{class:"room-slot free"+(available?"":" elapsed")},times,el("div",{class:"room-slot-info"},el("strong",{},available?"예약 가능":"예약 없음 · 지난 시간"),
+   el("small",{},available?"아직 확정된 예약이 없어요.":"")),available?btn(roomManager()?"등록":"신청",()=>roomChooseSlot(s),"btn small primary"):null);
+ }));
+ schedule.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"시간별 사용 현황"),btn("오늘",()=>setDay(today()),"btn small")),
+  el("div",{class:"room-date-nav"},el("button",{type:"button",class:"btn small","aria-label":"이전 주",title:"이전 주",onclick:()=>setDay(addDays(selectedDay,-7))},"‹"),jump,el("button",{type:"button",class:"btn small","aria-label":"다음 주",title:"다음 주",onclick:()=>setDay(addDays(selectedDay,7))},"›")),
+  weekStrip,el("div",{class:"room-day-summary"},el("h3",{},dayLabel(selectedDay)),el("div",{class:"room-summary-legend"},el("span",{},el("i",{class:"room-dot booked"}),"확정 "+roomDuration(duration)),el("span",{},el("i",{class:"room-dot available"}),"비어있음 "+roomDuration(86400000-duration)))),
+  intervalBar,el("div",{class:"room-clock"},el("span",{},"00:00"),el("span",{},"06:00"),el("span",{},"12:00"),el("span",{},"18:00"),el("span",{},"24:00")),
+  pending.length?el("p",{class:"room-pending-hint"},"이 날짜에 승인 대기 신청 "+pending.length+"건이 있어요. 확정 전에는 예약을 막지 않아요."):null,
+  slots,el("p",{class:"meta room-board-note"},"한국 시간 기준 · 승인된 예약만 사용 중으로 표시합니다."));
+}
+function roomForm(options={}){
+ const fallback=Math.ceil(Date.now()/1800000)*1800000;
+ const startMs=options.start||fallback,endMs=options.end||startMs+3600000;
+ const initialStart=localInput(startMs),initialEnd=localInput(endMs);
+ const title=input("text","",{required:true,maxLength:180,placeholder:"예: 무대팀 정기회의"});
+ const purpose=select(Object.entries(roomPurposes),"team_meeting");
+ const note=el("textarea",{maxLength:1000,placeholder:"추가 안내사항 (선택)"});
+ const startDate=input("date",initialStart.slice(0,10),{required:true});
+ const startTime=input("time",initialStart.slice(11,16),{required:true,step:60});
+ const endDate=input("date",initialEnd.slice(0,10),{required:true});
+ const endTime=input("time",initialEnd.slice(11,16),{required:true,step:60});
+ const custom=el("div",{class:"room-form-time"},field("종료 날짜",endDate),field("종료 시간",endTime));
+ const preview=el("div",{class:"room-time-preview"}),err=el("p",{class:"error",role:"alert"});
+ const durationChoices=el("div",{class:"room-duration-choices","aria-label":"사용 시간 선택"});
+ let duration=(endMs-startMs===3600000)?1:(endMs-startMs===7200000)?2:(endMs-startMs===10800000)?3:"custom";
+ const timestamps=()=>[Date.parse(startDate.value+"T"+startTime.value+"+09:00"),Date.parse(endDate.value+"T"+endTime.value+"+09:00")];
+ const update=()=>{
+  let [start,end]=timestamps();
+  if(duration!=="custom"&&Number.isFinite(start)){
+   end=start+duration*3600000;const value=localInput(end);endDate.value=value.slice(0,10);endTime.value=value.slice(11,16);
+  }
+  custom.hidden=duration!=="custom";
+  const valid=Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=86400000;
+  preview.replaceChildren(el("strong",{},valid?"사용 시간 · "+roomDuration(end-start):"사용 시간을 확인해 주세요."),
+   valid?el("span",{},fmt(start)+" ~ "+fmt(end)):null,
+   valid&&roomOverlap(start,end,roomOverview?.schedule)?el("span",{class:"error"},"확정된 예약과 시간이 겹쳐요. 다른 시간을 선택해 주세요."):null);
+  for(const b of durationChoices.querySelectorAll("button")){const selected=b.dataset.duration===String(duration);b.classList.toggle("selected",selected);b.setAttribute("aria-pressed",String(selected));}
+ };
+ for(const [value,label] of [[1,"1시간 사용"],[2,"2시간 사용"],[3,"3시간 사용"],["custom","직접 입력"]]){
+  const b=btn(label,()=>{duration=value;update();if(value==="custom")endDate.focus();},"room-duration");b.dataset.duration=String(value);durationChoices.append(b);
+ }
+ for(const node of [startDate,startTime,endDate,endTime])node.addEventListener("change",update);
+ const save=el("button",{type:"submit",class:"btn primary"},roomManager()?"바로 예약 등록":"사용 신청하기");
+ const form=el("form",{class:"form room-form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="";
+  try{
+   if(!title.value.trim())throw Error("사용 제목을 입력해 주세요.");
+   update();const [start,end]=timestamps();
+   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>86400000)throw Error("사용 시간은 최대 24시간이며, 종료가 시작보다 늦어야 해요.");
+   if(end<=Date.now()||(!roomManager()&&start<Date.now()-300000))throw Error("지난 시간에는 신청할 수 없어요.");
+   const {error}=await db.rpc("portal_room_create",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(start).toISOString(),p_end:new Date(end).toISOString()});
+   if(error)throw error;
+   roomDay=seoulDay(new Date(start));roomBoardTab=roomManager()?"recent":"mine";roomBoardPage=1;
+   closeModal();await loadData();page="room";render();toast(roomManager()?"예약을 등록했어요.":"신청했어요. 처리 결과는 알림으로 알려드려요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("p",{class:"meta"},roomManager()?"위원장·부위원장 등록은 별도 승인 없이 확정됩니다.":"위원장 또는 부위원장이 승인하면 예약이 확정됩니다."),
+  field("사용 목적",purpose),field("사용 제목",title),el("div",{class:"room-form-time"},field("사용 날짜",startDate),field("시작 시간",startTime)),
+  el("div",{class:"form"},el("strong",{},"사용 시간"),durationChoices,custom,preview),
+  field("상세 내용 · 선택 사항",note),err,save,btn("닫기",closeModal));
+ update();dialog(roomManager()?"위원회실 바로 등록":"위원회실 사용 신청",form);
+}
+async function roomDetails(id){
+ const {data:r,error}=await db.rpc("portal_room_entry",{p_id:id});
+ if(error)throw error;if(!r)throw Error("예약을 찾을 수 없어요.");
+ const body=el("div",{class:"form"},el("div",{class:"row"},roomStatePill(r),el("span",{class:"room-purpose"},roomPurposes[r.purpose]||"기타")),
+  el("h3",{},r.title),el("p",{class:"room-request-time"},roomRange(r)),el("p",{class:"meta"},roomOwner(r)),
+  r.note?el("p",{class:"detailtext"},r.note):null,r.reason?el("p",{class:"room-reason"},"처리 사유 · "+r.reason):null,
+  r.reviewed_at?el("p",{class:"meta"},"처리 일시 · "+fmt(r.reviewed_at)):null);
+ if(roomManager()&&r.decision==="pending"){
+  body.append(btn("승인하기",()=>roomDecisionDialog(r,"approve"),"btn primary"),btn("거절하기",()=>roomDecisionDialog(r,"reject"),"btn danger"));
+ }else if(r.is_mine&&r.decision==="pending"){
+  body.append(btn("신청 취소",()=>roomDecisionDialog(r,"cancel"),"btn danger"));
+ }
+ if(r.decision==="approved"&&(r.is_mine||roomManager())&&Date.parse(r.end_at)>Date.now())body.append(btn("예약 취소",()=>roomDecisionDialog(r,"cancel"),"btn danger"));
+ dialog("위원회실 예약 상세",body);
+}
+function roomDecisionDialog(r,action){
+ const isCancel=action==="cancel",needsReason=action==="reject"||(isCancel&&!r.is_mine);
+ const heading=action==="approve"?"예약 승인":action==="reject"?"예약 거절":r.decision==="pending"?"신청 취소":"예약 취소";
+ const reason=el("textarea",{required:needsReason,maxLength:1000,placeholder:"신청자에게 전달할 사유를 작성해 주세요."});
+ const err=el("p",{class:"error",role:"alert"});
+ const save=el("button",{type:"submit",class:"btn "+(action==="approve"?"primary":"danger")},heading);
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="";
+  try{
+   if(needsReason&&!reason.value.trim())throw Error("사유를 입력해 주세요.");
+   const args={p_id:r.id,p_reason:needsReason?reason.value.trim():""};
+   if(!isCancel)args.p_action=action;
+   const {error}=await db.rpc(isCancel?"portal_room_cancel":"portal_room_decide",args);
+   if(error)throw error;
+   closeModal();await loadData();roomBoardPage=1;render();
+   toast(action==="approve"?"예약을 승인했어요. 신청자에게 알림을 보냈어요.":action==="reject"?"거절 사유와 함께 신청자에게 알림을 보냈어요.":"취소했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("strong",{},r.title),el("p",{},roomRange(r)),
+  el("p",{class:"meta"},action==="approve"?"승인하면 해당 시간이 확정되며, 신청자에게 알림이 전송됩니다.":action==="reject"?"거절 사유와 함께 신청자에게 알림이 전송됩니다.":"취소하면 확정 예약 시간이 다시 비어 있게 됩니다."),
+  needsReason?field(action==="reject"?"거절 사유 (필수)":"취소 사유 (필수)",reason):null,err,save,btn("돌아가기",()=>run(()=>roomDetails(r.id))));
+ dialog(heading,form);
+}
+
 function recordScope(r){return timedKind(r.kind)?(r.calendar_scope||"all"):(r.team_id||"all");}
 function matchesCalendar(r,scope){
+ if(r.kind==="room"&&!["doing","done"].includes(r.status))return false;
  if(scope==="overview")return true;
  const rs=recordScope(r);
  if(r.kind==="meeting"&&scope!=="all"&&scope!=="leaders"&&(r.meeting_team_ids||[]).some(id=>id===scope||teams.find(t=>t.id===scope)?.parent_id===id||(scope==="promotion"&&promotionParts.some(([part])=>part===id))))return true;
  return rs===scope||(scope==="promotion"&&promotionParts.some(([id])=>id===rs));
+}
+function calendarRecordOnDay(r,key){
+ if(r.kind==="room")return Date.parse(r.start_at)<dayStart(key)+86400000&&Date.parse(r.end_at)>dayStart(key);
+ return (r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key);
 }
 function calendar(main){
  const y=month.getFullYear(),m=month.getMonth();
@@ -439,7 +661,7 @@ function calendar(main){
   let d=i-first+1;if(d<1||d>count){grid.append(el("div",{class:"day off"}));continue;}
   const key=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");
   const day=el("div",{class:"day"},el("button",{type:"button",class:"daynum "+(key===today()?"today":""),title:canManageCalendar()?"이 날짜에 일정 등록":key,onclick:()=>{if(canManageCalendar())editForm(null,"schedule",key);}},d));
-  for(const r of records.filter(r=>matchesCalendar(r,calendarScope)&&((r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key))).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""))){
+  for(const r of records.filter(r=>matchesCalendar(r,calendarScope)&&calendarRecordOnDay(r,key)).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""))){
    const color=r.calendar_color||calendarColor(recordScope(r));
    const event=btn(r.title+" · "+calendarStatus(r.status),()=>run(()=>details(r)),"event "+r.kind+(r.status==="cancelled"?" event-cancelled":""));
    Object.assign(event.style,{backgroundColor:color+"22",borderLeft:"3px solid "+color,color:"#25362f"});
@@ -449,7 +671,7 @@ function calendar(main){
  main.append(grid);
  const prefix=y+"-"+String(m+1).padStart(2,"0")+"-";
  if(!selectedCalendarDay||!selectedCalendarDay.startsWith(prefix))selectedCalendarDay=today().startsWith(prefix)?today():prefix+"01";
- const dayRecords=key=>records.filter(r=>matchesCalendar(r,calendarScope)&&((r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key))).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
+ const dayRecords=key=>records.filter(r=>matchesCalendar(r,calendarScope)&&calendarRecordOnDay(r,key)).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
  const compact=el("div",{class:"mobile-month"},...["일","월","화","수","목","금","토"].map(d=>el("span",{class:"mobile-weekday"},d)));
  for(let i=0;i<cells;i++){
   const d=i-first+1;
@@ -466,6 +688,7 @@ function calendar(main){
  main.append(el("div",{class:"mobile-calendar"},compact,agenda),el("p",{class:"meta calendar-help"},canManageCalendar()?"날짜를 선택해 일정을 확인하거나 등록하세요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
 }
 function editForm(r=null,kind="task",day=""){
+ if(kind==="room"){if(r)run(()=>roomDetails(r.id));else roomOpenForm();return;}
  const timed=["schedule","meeting","room"].includes(kind), workflow=["task","request"].includes(kind);
  const targetOnly=!!r&&kind==="request"&&!isAdmin()&&r.team_id!==me.team_id&&requestTeamMember(me.team_id,r.target_team_id);
  const title=input("text",r?.title||"",{required:true,maxLength:180,disabled:targetOnly,placeholder:kinds[kind]+" 제목"});
@@ -592,6 +815,7 @@ async function assignRequest(r,id,action){
 }
 function safeLink(label,url){return /^https?:\/\//i.test(url||"")?el("a",{href:url,target:"_blank",rel:"noopener noreferrer"},label):null;}
 async function details(r){
+ if(r.kind==="room")return roomDetails(r.id);
  const body=el("div",{class:"form"});
  body.append(el("div",{class:"row"},el("span",{class:"pill "+r.kind},kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
   el("p",{class:"meta"},timedKind(r.kind)?scopeLabel(recordScope(r)):team(r.team_id)+(r.target_team_id?" → "+team(r.target_team_id):"")),

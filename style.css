@@ -267,3 +267,97 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .link-row{display:flex;align-items:center;gap:8px}
 .link-row input{flex:1;min-width:0}
 .link-editor>.btn{justify-self:start}
+/* Committee room: same mint tile as collaboration, approval board and exact daily intervals. */
+.shortcut.shortcut-request,.shortcut.shortcut-room{background:#e8f3ed}
+.room-panel{padding:clamp(16px,2.5vw,28px)}
+.room-panel .sectionhead{margin-bottom:10px}
+.room-board-note{margin:8px 0 15px;color:var(--muted)}
+.room-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:4px;border:1px solid var(--line);border-radius:13px;background:#f3f8f4;margin-bottom:12px}
+.room-tab{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:42px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:.84rem;font-weight:700;padding:7px 4px;white-space:nowrap}
+.room-tab.selected{background:white;color:var(--dark);box-shadow:0 1px 5px #17463113}
+.room-tab span{font-size:.73rem;background:#e3eee6;border-radius:20px;padding:1px 6px;color:var(--accent);font-variant-numeric:tabular-nums}
+.room-requests{display:grid;gap:9px}
+.room-request-card{border:1px solid var(--line);border-radius:13px;background:white;overflow:hidden;min-width:0}
+.room-request-main{width:100%;display:grid;text-align:left;gap:5px;border:0;background:transparent;padding:14px;min-width:0}
+.room-request-main:hover,.room-slot.occupied:hover{background:#f3faf5}
+.room-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.room-purpose{font-size:.76rem;font-weight:700;color:#48735b}
+.room-state{display:inline-flex;align-items:center;justify-content:center;padding:3px 8px;border-radius:99px;font-size:.72rem;line-height:1.35;font-weight:750;white-space:nowrap}
+.room-state.pending{background:#fff1d5;color:#835d0f}
+.room-state.approved{background:#dcefe1;color:#245d3e}
+.room-state.rejected,.room-state.revoked{background:#fce4e6;color:#96394b}
+.room-state.withdrawn{background:#edf0ed;color:#626f67}
+.room-request-main h3{overflow-wrap:anywhere;font-size:1.04rem;line-height:1.35}
+.room-request-time{font-size:.85rem;font-weight:700;color:var(--dark);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.room-reason{padding:9px 11px;background:#fff2f3;border-radius:9px;color:#853b48;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.84rem}
+.room-request-actions{display:flex;gap:7px;justify-content:flex-end;padding:0 12px 12px}
+.room-pagination{display:flex;justify-content:center;align-items:center;gap:14px;margin-top:14px}
+.room-date-nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:7px;margin:12px 0}
+.room-date-picker{width:100%;max-width:260px;justify-self:center;text-align:center;min-width:0;font-weight:700}
+.room-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.room-weekday{min-width:0;min-height:88px;display:grid;justify-items:center;align-content:center;gap:5px;background:#f4f8f5;border:1px solid var(--line);border-radius:10px;padding:8px 3px;line-height:1.2;color:var(--muted)}
+.room-weekday strong{font-size:.96rem;color:var(--ink);font-variant-numeric:tabular-nums}
+.room-weekday.selected{border-color:#327552;background:#e2f0e4;box-shadow:0 0 0 1px #327552}
+.room-weekday.today .room-weeklabel{text-decoration:underline;text-underline-offset:3px}
+.room-weeklabel{font-size:.76rem;font-weight:700}
+.room-weekday.sun .room-weeklabel{color:#b34c5d}
+.room-weekday.sat .room-weeklabel{color:#416e9c}
+.room-weekcount{font-size:.69rem;white-space:nowrap;letter-spacing:-.03em}
+.room-mini-meter{display:block;width:70%;max-width:60px;height:3px;background:#dce7df;border-radius:9px;overflow:hidden}
+.room-mini-meter i{display:block;height:100%;border-radius:9px;background:#3b7755}
+.room-day-summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:22px;margin-bottom:8px}
+.room-summary-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:.75rem;color:var(--muted);font-weight:700}
+.room-summary-legend>span{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.room-dot{display:block;width:8px;height:8px;border-radius:3px}
+.room-dot.booked{background:#29724d}.room-dot.available{background:#d6e9dc;border:1px solid #9cbba7}
+.room-day-bar{height:18px;display:flex;gap:1px;overflow:hidden;border:1px solid #d3e5d7;border-radius:6px;background:#eaf3ec}
+.room-day-bar span.occupied{background:#397951;min-width:1px}
+.room-day-bar span.free{background:#dfede2;min-width:0}
+.room-clock{display:flex;justify-content:space-between;color:var(--muted);font-size:.69rem;font-variant-numeric:tabular-nums;margin:5px 0 15px}
+.room-pending-hint{font-size:.8rem;color:#795918;background:#fff6df;border-radius:9px;padding:9px 11px;margin-bottom:12px}
+.room-slots{display:grid;gap:7px}
+.room-slot{width:100%;min-width:0;display:grid;grid-template-columns:76px minmax(0,1fr) auto;gap:13px;align-items:center;border:1px solid var(--line);border-radius:11px;padding:13px;text-align:left;background:#fbfdfb}
+.room-slot.occupied{border-left:4px solid #397951;background:#eef6ef}
+.room-slot.free{border-left:4px solid #acd0b5}
+.room-slot.free.elapsed{background:#f6f8f6;border-left-color:#d7ded8}
+.room-slot-time{display:grid;align-content:center;gap:2px;font-variant-numeric:tabular-nums;line-height:1.2}
+.room-slot-time strong{font-size:1.05rem;font-weight:800;color:var(--dark)}
+.room-slot-time span{font-size:.88rem;font-weight:650;color:var(--ink)}
+.room-slot-time small{font-size:.72rem;white-space:nowrap}
+.room-slot-info{display:grid;align-content:center;justify-items:start;gap:4px;min-width:0}
+.room-slot-info strong{font-size:.96rem;line-height:1.3;overflow-wrap:anywhere}
+.room-slot-info small{font-size:.74rem;line-height:1.3;overflow-wrap:anywhere}
+.room-slot-arrow{color:var(--muted);font-size:1.4rem}
+.room-slot.free .room-slot-info strong{color:#39734f}
+.room-slot.free.elapsed .room-slot-info strong{color:var(--muted)}
+.room-duration-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.room-duration{border:1px solid var(--line);border-radius:11px;background:#fff;padding:12px 4px;font-weight:700;font-size:.84rem;color:var(--ink)}
+.room-duration.selected{border-color:var(--accent);background:#e4f1e7;color:var(--dark);box-shadow:0 0 0 1px var(--accent)}
+.room-form-time{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}
+.room-form-time[hidden]{display:none}
+.room-form-time input{min-width:0;width:100%}
+.room-time-preview{display:grid;gap:3px;font-size:.86rem;background:#eef6ef;border:1px solid var(--line);padding:12px;border-radius:11px;overflow-wrap:anywhere}
+.room-time-preview strong{color:var(--dark)}
+@media(max-width:760px){
+ .room-panel{padding:12px;border-radius:16px}
+ .room-panel h2{font-size:1.35rem}
+ .room-tab{font-size:.79rem;min-height:41px;gap:3px}
+ .room-tab span{font-size:.68rem;padding:1px 5px}
+ .room-request-main{padding:11px}
+ .room-request-time{font-size:.79rem}
+ .room-requests{gap:8px}
+ .room-week{gap:3px}
+ .room-weekday{padding:7px 0;min-height:76px;border-radius:8px;gap:4px}
+ .room-weekday strong{font-size:.79rem;letter-spacing:-.04em}
+ .room-weeklabel{font-size:.71rem}
+ .room-weekcount{font-size:10px;letter-spacing:-.05em}
+ .room-day-summary{margin-top:17px}
+ .room-slot{grid-template-columns:56px minmax(0,1fr) auto;gap:8px;padding:10px 8px}
+ .room-slot-time strong{font-size:.95rem}
+ .room-slot-time span{font-size:.81rem}
+ .room-slot-time small{font-size:.68rem}
+ .room-slot-info strong{font-size:.86rem}
+ .room-slot-info small{font-size:.68rem}
+ .room-slot .btn.small{padding:6px 10px;font-size:.77rem}
+ .room-duration-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
