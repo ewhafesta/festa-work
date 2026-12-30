@@ -1198,7 +1198,10 @@ function editForm(r=null,kind="task",day="",leadership=false){
   const node=el("div",{class:"form link-editor"},el("strong",{},label),rows,disabled?null:btn("+ 링크 추가",()=>add(),"btn small"));
   return {node,values:()=>entries.map(x=>x.url.value.trim()).filter(Boolean)};
  };
- const existingLinks=(plural,single)=>r?.[plural]?.length?r[plural]:(r?.[single]?[r[single]]:[]);
+ const existingLinks=(plural,single)=>{
+  const values=Array.isArray(r?.[plural])&&r[plural].length?r[plural]:[r?.[single]];
+  return values.filter(v=>typeof v==="string"&&v.trim()&&v.trim().toLowerCase()!=="null").map(v=>v.trim());
+ };
  const resources=linkEditor("관련 자료 링크",existingLinks("resource_links","resource_url"),targetOnly);
  const results=linkEditor("결과물 링크 · 선택",existingLinks("result_links","result_url"));
  const err=el("p",{class:"error",role:"alert"});
@@ -1212,12 +1215,12 @@ function editForm(r=null,kind="task",day="",leadership=false){
    if(kind==="room"&&new Date(end.value)-new Date(start.value)>86400000)throw Error("위원회실은 한 번에 24시간까지 예약할 수 있어요.");
    const cleanUrl=v=>{if(v&&!/^https?:\/\//i.test(v))throw Error("링크는 http 또는 https로 시작해야 해요.");return v.trim();};
    const resourceLinks=resources.values().map(cleanUrl),resultLinks=results.values().map(cleanUrl);
-   let data=targetOnly?{status:status.value,result_url:resultLinks[0]||null,result_links:resultLinks}:{
+   let data=targetOnly?{status:status.value,result_url:resultLinks[0]||"",result_links:resultLinks}:{
     title:title.value.trim(),description:desc.value.trim(),status:status.value,priority:priority.value,
     progress:status.value==="done"?100:(r?.progress||0),assignee_id:kind==="task"?(leadTask?leadAssignee.value:(selectedMemberTags()[0]||null)):kind==="request"?(r?.assignee_id||null):(assignee.value||null),due_on:workflow?(due.value||null):null,
     start_at:timed?iso(start.value):null,end_at:timed?iso(end.value):null,
     location:timed?(loc.value.trim()||(kind==="room"?"위원회실":"")):"",
-    resource_url:resourceLinks[0]||null,result_url:resultLinks[0]||null,resource_links:resourceLinks,result_links:resultLinks
+    resource_url:resourceLinks[0]||"",result_url:resultLinks[0]||"",resource_links:resourceLinks,result_links:resultLinks
    };
    if(kind==="task"){data.tagged_member_ids=selectedMemberTags();if(!r&&leadTask)data.calendar_scope="leaders";}
    if(!r)Object.assign(data,{kind,team_id:leadTask?me.team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
@@ -1244,7 +1247,10 @@ function editForm(r=null,kind="task",day="",leadership=false){
 function requestTeamMember(memberTeam,target){
  return !!target&&(memberTeam===target||teams.some(t=>t.id===memberTeam&&t.parent_id===target));
 }
-function recordLinks(r,plural,single){return r[plural]?.length?r[plural]:(r[single]?[r[single]]:[]);}
+function recordLinks(r,plural,single){
+ const values=Array.isArray(r[plural])&&r[plural].length?r[plural]:[r[single]];
+ return values.filter(v=>typeof v==="string"&&v.trim()&&v.trim().toLowerCase()!=="null").map(v=>v.trim());
+}
 async function assignRequest(r,id,action){
  if(action==="assign"&&!id&&!r.assignee_id)throw Error("담당 위원을 선택해 주세요.");
  const {error}=await db.rpc("portal_assign_request",{p_id:r.id,p_member:id,p_action:action});
