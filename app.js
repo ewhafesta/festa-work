@@ -1,7 +1,30 @@
 "use strict";
 const PROJECT = "https://vcamweoyzvbggwldwfjl.supabase.co";
 const PUBLIC_KEY = "sb_publishable_fZvS8EbTO7xpRUyFV9TXPA_j8s4JP5r";
-const db = supabase.createClient(PROJECT, PUBLIC_KEY, {auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+// Remembered sessions stay on this device. Other sessions use tab storage.
+const AUTH_KEY = "sb-vcamweoyzvbggwldwfjl-auth-token";
+const PREF_KEY = "efwork-remember", TAB_KEY = "efwork-tab-remember";
+const memory = new Map();
+function read(store,key){try{return window[store].getItem(key);}catch{return memory.get(store+":"+key)??null;}}
+function write(store,key,value){try{window[store].setItem(key,value);}catch{memory.set(store+":"+key,value);}}
+function remove(store,key){try{window[store].removeItem(key);}catch{}memory.delete(store+":"+key);}
+let remember = (read("sessionStorage",TAB_KEY) || read("localStorage",PREF_KEY) || "yes")==="yes";
+function setRemember(value){
+ remember=value;
+ write("localStorage",PREF_KEY,value?"yes":"no");
+ write("sessionStorage",TAB_KEY,value?"yes":"no");
+ remove("localStorage",AUTH_KEY);remove("sessionStorage",AUTH_KEY);
+}
+const authStorage = {
+ getItem:key=>read(remember?"localStorage":"sessionStorage",key),
+ setItem:(key,value)=>write(remember?"localStorage":"sessionStorage",key,value),
+ removeItem:key=>{remove("localStorage",key);remove("sessionStorage",key);}
+};
+const db = supabase.createClient(PROJECT, PUBLIC_KEY, {auth:{storageKey:AUTH_KEY,storage:authStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+let installPrompt=null;
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;});
+window.addEventListener("appinstalled",()=>{installPrompt=null;});
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));
 const app = document.querySelector("#app"), modal = document.querySelector("#modal");
 const kinds = {schedule:"일정",task:"업무",request:"협업 요청",meeting:"회의",room:"위원회실 예약"};
 const statuses = {todo:"대기",doing:"진행 중",review:"검토 중",done:"완료",cancelled:"취소"};
@@ -47,31 +70,40 @@ async function session(){
  if(!s){me=null;login();return;}
  const {data,error:e}=await db.from("portal_members").select("*").eq("id",s.user.id).maybeSingle();
  if(e)throw e;
- if(!data?.active){await db.auth.signOut();me=null;login("활성 위원 계정이 아니에요. 관리자에게 문의해 주세요.");return;}
+ if(!data?.active){await db.auth.signOut({scope:"local"});me=null;login("활성 위원 계정이 아니에요. 관리자에게 문의해 주세요.");return;}
  me=data;await loadData();render();
+}
+async function installApp(){
+ if(installPrompt){const prompt=installPrompt;installPrompt=null;await prompt.prompt();return;}
+ const installed=window.matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+ dialog("EFWork 앱 설치",el("div",{class:"form"},
+  el("p",{},installed?"이미 앱으로 열려 있어요.":"브라우저 메뉴에서 앱을 설치하거나 홈 화면에 추가할 수 있어요."),
+  installed?null:el("p",{class:"muted"},"iPhone·iPad는 Safari의 공유 버튼 → 홈 화면에 추가를 선택하세요. Android·컴퓨터는 Chrome 메뉴 → 앱 설치를 선택하세요."),
+  btn("확인",closeModal,"btn primary")));
 }
 function login(message=""){
  const id=input("text","",{required:true,autocomplete:"username",placeholder:"개인 아이디 또는 이메일"});
  const pw=input("password","",{required:true,autocomplete:"current-password",placeholder:"비밀번호"});
+ const keep=input("checkbox","",{checked:remember});
  const err=el("p",{class:"error",role:"alert"},message);
  const submit=el("button",{class:"btn primary",type:"submit"},"로그인");
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();submit.disabled=true;err.textContent="";
-  try{const u=id.value.trim().toLowerCase();const {error}=await db.auth.signInWithPassword({email:u.includes("@")?u:u+"@members.ewhafesta.invalid",password:pw.value});if(error)throw error;await session();}
+  try{setRemember(keep.checked);const u=id.value.trim().toLowerCase();const {error}=await db.auth.signInWithPassword({email:u.includes("@")?u:u+"@members.ewhafesta.invalid",password:pw.value});if(error)throw error;await session();}
   catch(e){err.textContent=/invalid login credentials/i.test(e.message)?"아이디 또는 비밀번호를 확인해 주세요.":errorText(e);}
   finally{submit.disabled=false;}
- }},field("아이디",id),field("비밀번호",pw),err,submit);
- app.replaceChildren(el("main",{class:"login"},el("section",{class:"loginbox"},el("div",{class:"brandmark"},"梨"),el("h1",{},"축제준비위원회 업무공간"),el("p",{class:"muted"},"이화 축제준비위원회 위원 전용입니다."),form,el("p",{class:"meta",style:{marginTop:"16px"}},"계정이 필요하거나 비밀번호를 잊었다면 위원회 관리자에게 문의해 주세요."))));
+ }},field("아이디",id),field("비밀번호",pw),el("label",{class:"checkfield"},keep,"로그인 유지"),err,submit);
+ app.replaceChildren(el("main",{class:"login"},el("section",{class:"loginbox"},el("div",{class:"brandmark"},el("img",{src:"icon-192.png",alt:"EFWork 로고"})),el("h1",{},"축제준비위원회 업무공간"),el("p",{class:"muted"},"이화 축제준비위원회 위원 전용입니다."),form,btn("EFWork 앱 설치",installApp,"btn install"),el("p",{class:"meta",style:{marginTop:"16px"}},"계정이 필요하거나 비밀번호를 잊었다면 위원회 관리자에게 문의해 주세요."))));
 }
-async function signout(){await run(async()=>{let {error}=await db.auth.signOut();if(error)throw error;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
+async function signout(){await run(async()=>{let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
 async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}
 function go(p){page=p;filterTeam="";filterStatus="";render();}
 function render(){
  if(!me)return;
  const sidebar=el("aside",{class:"side"},
-  el("div",{class:"brand"},el("div",{class:"brandmark"},"梨"),el("div",{},el("strong",{},"축준위 업무공간"),el("small",{},"EWHA FESTA · WORK"))),
+  el("div",{class:"brand"},el("div",{class:"brandmark"},el("img",{src:"icon-192.png",alt:"EFWork 로고"})),el("div",{},el("strong",{},"EFWork"),el("small",{},"축제준비위원회 업무공간"))),
   el("nav",{class:"nav","aria-label":"업무 메뉴"},...nav.filter(([id])=>id!=="accounts"||isAdmin()).map(([id,icon,label])=>el("button",{type:"button",class:page===id?"active":"","aria-current":page===id?"page":null,onclick:()=>go(id)},el("span",{class:"symbol","aria-hidden":"true"},icon),label))),
-  el("div",{class:"profile"},el("div",{},el("strong",{},me.name),el("div",{},el("small",{},team(me.team_id)+(isAdmin()?" · 관리자":"")))),el("div",{class:"actions"},btn("비밀번호",changePassword,"btn small"),btn("로그아웃",signout,"btn small"))));
+  el("div",{class:"profile"},el("div",{},el("strong",{},me.name),el("div",{},el("small",{},team(me.team_id)+(isAdmin()?" · 관리자":"")))),el("div",{class:"actions"},btn("앱 설치",installApp,"btn small"),btn("비밀번호",changePassword,"btn small"),btn("로그아웃",signout,"btn small"))));
  const main=el("main",{class:"main"});
  app.replaceChildren(el("div",{class:"shell"},sidebar,main));
  if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="accounts"&&isAdmin())accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
