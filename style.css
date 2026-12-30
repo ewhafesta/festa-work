@@ -636,3 +636,37 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
  .staff-date-nav{width:100%;gap:5px}
  .staff-date-nav input{flex:1;min-width:0;width:125px}
 }
+
+/* Festival selection and vertical operations schedules */
+.festival-event-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px;margin-bottom:12px;border:1px solid #c7ddcc;background:#e9f4eb;border-radius:14px}
+.festival-event-tabs .scope-button{flex:1;min-width:68px;font-weight:750}
+.festival-tabs{margin-bottom:10px}
+.festival-date-nav{margin:0 0 10px}
+.festival-vertical-scroll{overflow:auto;max-height:min(72vh,850px);border:1px solid var(--line);border-radius:14px;background:white;overscroll-behavior:contain}
+.festival-vertical-grid{display:grid;grid-template-columns:65px repeat(var(--columns),minmax(155px,1fr));min-width:calc(65px + var(--columns)*155px);padding-bottom:14px}
+.festival-time-corner,.festival-time-column-title{position:sticky;top:0;z-index:3;background:#e3f0e5;border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:10px 8px;min-height:52px;font-size:.84rem;font-weight:750;overflow-wrap:anywhere}
+.festival-time-corner{left:0;z-index:5}
+.festival-time-axis{position:sticky;left:0;z-index:2;height:var(--grid-height);background:#f3f8f3;border-right:1px solid var(--line)}
+.festival-time-axis span{position:absolute;right:7px;transform:translateY(-45%);font-size:.72rem;color:#456653;white-space:nowrap}
+.festival-time-axis span:first-child{transform:none}
+.festival-time-column{height:var(--grid-height);position:relative;border-right:1px solid var(--line);background-image:linear-gradient(to bottom,#dce8dd 1px,transparent 1px)}
+.festival-time-event{position:absolute;left:4px;right:4px;width:calc(100% - 8px);overflow:hidden;border:1px solid #9dc9a7;background:#dcefe0;color:#214c30;border-radius:8px;display:grid;align-content:start;gap:2px;text-align:left;padding:5px 7px;cursor:pointer}
+.festival-time-event strong,.festival-time-event small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.festival-time-event small{font-size:.72rem}
+.staff-event{background:#d5e9da;border-color:#84b693}
+.staff-overview,.staff-person-list{display:flex;flex-wrap:wrap;gap:8px}
+.staff-overview{margin-bottom:10px}
+.staff-fairness{display:grid;gap:9px;margin-top:16px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}
+.staff-person{display:flex;align-items:center;justify-content:space-between;gap:9px;border:1px solid var(--line);background:#eff7f0;color:#254d33;border-radius:10px;padding:9px 12px}
+.staff-person span,.staff-choice small{font-size:.78rem;color:#4a6754}
+.staff-choice-list{display:grid;gap:6px;max-height:45vh;overflow:auto}
+.staff-choice{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:9px}
+.staff-choice span{display:grid}
+.festival-attendance-card{display:grid;gap:8px}
+.staff-history{display:grid;gap:5px}
+@media(max-width:760px){
+ .festival-vertical-grid{grid-template-columns:54px repeat(var(--columns),minmax(130px,1fr));min-width:calc(54px + var(--columns)*130px)}
+ .festival-time-axis span{font-size:.64rem;right:4px}
+ .festival-time-column-title{font-size:.76rem}
+ .staff-person-list .staff-person{flex:1 1 130px}
+}
