@@ -162,7 +162,7 @@ function editForm(r=null,kind="task",day=""){
  const desc=el("textarea",{value:r?.description||"",maxLength:10000,disabled:targetOnly,placeholder:"내용과 필요한 정보를 적어 주세요."});
  const teamSel=select(teamOptions(),r?.team_id||me.team_id,{disabled:!!r||!isAdmin()});
  const target=select([["","요청받을 팀 선택"],...teamOptions()],r?.target_team_id||"",{required:kind==="request",disabled:!!r});
- const assignee=select([["","미지정"],...members.filter(m=>m.active).map(m=>[m.id,m.name+" · "+team(m.team_id)])],r?.assignee_id||"");
+ const assignee=select([["","미지정"],...members.filter(m=>memberAvailable(m)).map(m=>[m.id,m.name+" · "+team(m.team_id)])],r?.assignee_id||"");
  const status=select(Object.entries(statuses),r?.status||"todo");
  const priority=select(Object.entries(priorities),r?.priority||"normal",{disabled:targetOnly});
  const progress=input("number",r?.progress??0,{min:0,max:100,step:1,required:true});
@@ -233,15 +233,15 @@ async function details(r){
  body.append(el("h3",{},"댓글 · 진행 공유"),comments,cf);dialog("상세 보기",body);run(reload);
 }
 function changePassword(){
- const pw=input("password","",{required:true,minLength:12,maxLength:72,autocomplete:"new-password"});
- const confirm=input("password","",{required:true,minLength:12,maxLength:72,autocomplete:"new-password"});
+ const pw=input("password","",{required:true,minLength:8,maxLength:72,autocomplete:"new-password"});
+ const confirm=input("password","",{required:true,minLength:8,maxLength:72,autocomplete:"new-password"});
  const err=el("p",{class:"error",role:"alert"});
  const save=el("button",{type:"submit",class:"btn primary"},"비밀번호 변경");
  dialog("내 비밀번호 변경",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();if(pw.value!==confirm.value){err.textContent="비밀번호가 서로 달라요.";return;}save.disabled=true;
   try{const {error}=await db.auth.updateUser({password:pw.value});if(error)throw error;pw.value="";confirm.value="";closeModal();toast("비밀번호를 변경했어요.");}
   catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("새 비밀번호 · 12~72자",pw),field("새 비밀번호 확인",confirm),err,save));
+ }},field("새 비밀번호 · 8자 이상",pw),field("새 비밀번호 확인",confirm),err,save));
 }
 function meetingPoll(r,body){
  const list=el("div",{class:"grid"}), title=el("div",{class:"row between"},el("h3",{},"회의 시간 후보"));
@@ -278,38 +278,73 @@ function slotForm(r){
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end),err,save));
 }
+function memberAvailable(m){
+ return !!m.active&&!m.removed_at&&(!m.suspended_until||(m.suspended_until!=="infinity"&&new Date(m.suspended_until).getTime()<=Date.now()));
+}
+function memberState(m){
+ if(m.removed_at)return "강퇴";
+ if(!m.active)return "비활성";
+ if(!memberAvailable(m))return "활동정지";
+ return m.role==="admin"?"관리자":"활동 중";
+}
+async function adminCall(payload){
+ const {data,error}=await db.functions.invoke("portal-admin",{body:payload});
+ if(error){let msg=error.message;try{const res=await error.context.json();msg=res.error||msg;}catch{}throw Error(msg);}
+ if(data?.error)throw Error(data.error);
+}
 function accounts(main){
- header(main,"위원 관리","개인 계정을 발급하고 소속과 권한을 관리하세요.",[btn("+ 위원 계정 발급",()=>accountForm(),"btn primary")]);
- main.append(el("div",{class:"notice"},"계정 비밀번호는 관리자만 발급하거나 재설정할 수 있어요. 비밀번호는 안전한 방법으로 각 위원에게 전달해 주세요."));
- main.append(el("div",{class:"grid section"},...members.map(m=>el("button",{type:"button",class:"record",onclick:()=>m.role==="admin"?toast("관리자 계정은 직접 변경할 수 없어요."):accountForm(m)},
-  el("div",{class:"row between"},el("strong",{},m.name),el("span",{class:"pill "+(!m.active?"cancelled":"")},m.active?(m.role==="admin"?"관리자":"위원"):"비활성")),
+ header(main,"위원 관리","개인 계정과 활동 상태를 관리하세요.",[btn("+ 위원 계정 발급",()=>accountForm(),"btn primary")]);
+ main.append(el("div",{class:"notice"},"비밀번호는 8자 이상이면 돼요. 강퇴하면 업무 접근이 차단되고 기존 업무 기록은 보존돼요."));
+ main.append(el("div",{class:"grid section"},...members.map(m=>el("button",{type:"button",class:"record",onclick:()=>{
+  if(m.role==="admin"&&m.id!==me.id){toast("다른 관리자 계정은 변경할 수 없어요.");return;}
+  accountForm(m);
+ }},
+  el("div",{class:"row between"},el("strong",{},m.name+(m.id===me.id?" · 본인":"")),el("span",{class:"pill "+(memberAvailable(m)?"":"cancelled")},memberState(m))),
   el("div",{class:"meta"},m.username+" · "+team(m.team_id))))));
 }
 function accountForm(m=null){
+ const self=m?.id===me.id, protectedAccount=m?.role==="admin";
  const username=input("text",m?.username||"",{required:true,pattern:"[a-z0-9][a-z0-9_.\\-]{2,29}",disabled:!!m,placeholder:"예: booth01",autocomplete:"off"});
  const name=input("text",m?.name||"",{required:true,maxLength:60});
  const teamSel=select(teamOptions(),m?.team_id||me.team_id);
- const role=select([["member","위원"],["admin","관리자"]],m?.role||"member",{disabled:true});
- const state=select([["true","활성"],["false","비활성"]],String(m?.active??true),{disabled:m?.id===me.id});
- const pw=input("password","",{required:!m,minLength:12,maxLength:72,autocomplete:"new-password",placeholder:m?"변경할 때만 입력":"12~72자"});
- const err=el("p",{class:"error",role:"alert"}), save=el("button",{type:"submit",class:"btn primary"},m?"변경 저장":"계정 발급");
+ const pw=input("password","",{required:!m,minLength:8,maxLength:72,autocomplete:"new-password",placeholder:m?"변경할 때만 입력":"8자 이상"});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},m?"변경 저장":"계정 발급");
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;err.textContent="";
   try{
-   const call=async payload=>{
-    const {data,error}=await db.functions.invoke("portal-admin",{body:payload});
-    if(error){let msg=error.message;try{const res=await error.context.json();msg=res.error||msg;}catch{}throw Error(msg);}
-    if(data?.error)throw Error(data.error);
-   };
+   if(pw.value&&new TextEncoder().encode(pw.value).length>72)throw Error("비밀번호는 최대 72바이트까지 사용할 수 있어요.");
    if(m){
-    await call({action:"update",id:m.id,name:name.value.trim(),team_id:teamSel.value,active:state.value==="true"});
-    if(pw.value){try{await call({action:"password",id:m.id,password:pw.value});}catch(e){throw Error("위원 정보는 저장했지만 비밀번호 변경에 실패했어요. "+errorText(e));}}
-   }else{
-    await call({action:"create",username:username.value.trim().toLowerCase(),name:name.value.trim(),team_id:teamSel.value,password:pw.value});
-   }
+    await adminCall({action:"update",id:m.id,name:name.value.trim(),team_id:teamSel.value});
+    if(pw.value){try{await adminCall({action:"password",id:m.id,password:pw.value});}catch(e){throw Error("위원 정보는 저장했지만 비밀번호 변경에 실패했어요. "+errorText(e));}}
+   }else await adminCall({action:"create",username:username.value.trim().toLowerCase(),name:name.value.trim(),team_id:teamSel.value,password:pw.value});
    pw.value="";closeModal();await session();toast(m?"계정을 변경했어요.":"위원 계정을 발급했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("개인 아이디 · 영문 소문자, 숫자, . _ -",username),field("이름",name),field("소속",teamSel),m?null:el("p",{class:"meta"},"새 계정은 위원 권한으로 발급돼요."),m?field("계정 상태",state):null,field(m?"새 비밀번호":"초기 비밀번호",pw),err,save);
- dialog(m?"위원 계정 관리":"위원 계정 발급",form);
+ }},field("개인 아이디 · 영문 소문자, 숫자, . _ -",username),field("이름",name),field("소속",teamSel),field(m?"새 비밀번호 · 변경할 때만 입력":"초기 비밀번호 · 8자 이상",pw),err,save);
+ if(m&&!self&&!protectedAccount){
+  const actions=el("div",{class:"row"});
+  if(memberAvailable(m))actions.append(btn("활동정지",()=>moderate(m,"suspend"),"btn small"));
+  if(!memberAvailable(m))actions.append(btn("활동 복구",()=>moderate(m,"restore"),"btn small"));
+  if(!m.removed_at)actions.append(btn("강퇴",()=>moderate(m,"kick"),"btn small danger"));
+  form.append(el("hr"),el("h3",{},"활동 관리"),el("p",{class:"meta"},"현재 상태 · "+memberState(m)+(m.suspended_until&&m.suspended_until!=="infinity"&&!memberAvailable(m)?" · "+fmt(m.suspended_until)+"까지":"")),actions);
+ }
+ dialog(m?(self?"내 관리자 계정 수정":"위원 계정 수정"):"위원 계정 발급",form);
+}
+function moderate(m,action){
+ const duration=select([["indefinite","해제할 때까지"],["1","1일"],["7","7일"],["30","30일"],["custom","직접 지정"]],"indefinite");
+ const date=input("datetime-local","",{});
+ const custom=field("정지 종료 · 한국 시간",date);custom.hidden=true;
+ duration.addEventListener("change",()=>{custom.hidden=duration.value!=="custom";date.required=!custom.hidden;});
+ const labels={suspend:"활동정지",kick:"강퇴",restore:"활동 복구"};
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn "+(action==="kick"?"danger":"primary")},labels[action]+" 확인");
+ dialog(labels[action]+" · "+m.name,el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();save.disabled=true;err.textContent="";
+  try{
+   let until=null;
+   if(action==="suspend"&&duration.value!=="indefinite")until=duration.value==="custom"?iso(date.value):new Date(Date.now()+Number(duration.value)*86400000).toISOString();
+   if(until&&new Date(until).getTime()<=Date.now())throw Error("미래 시간을 선택해 주세요.");
+   await adminCall({action,id:m.id,...(until?{until}:{})});closeModal();await session();toast(labels[action]+" 처리했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("p",{},action==="kick"?"업무 접근을 차단할게요. 기존 기록은 보존되며 관리자가 복구할 수 있어요.":action==="restore"?"이 위원의 업무 접근을 다시 허용할게요.":"정지 기간에는 업무 데이터에 접근할 수 없어요."),
+ action==="suspend"?field("정지 기간",duration):null,action==="suspend"?custom:null,err,save,btn("계정 수정으로 돌아가기",()=>accountForm(m))));
 }
 session().catch(e=>{login("연결을 확인해 주세요. "+errorText(e));});

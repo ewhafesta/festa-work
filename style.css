@@ -17,3 +17,5 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:24px;width:min(56
 .checkfield{display:flex;align-items:center;gap:9px;font-weight:650;font-size:.92rem;cursor:pointer}
 .checkfield input{width:18px;height:18px;accent-color:var(--green);margin:0}
 .btn.install{margin-top:12px;width:100%;background:#edf4eb}
+
+.field[hidden]{display:none}
