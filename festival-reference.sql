@@ -37,7 +37,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
  select public.portal_is_member() and (
   public.portal_is_admin() or exists(
    select 1 from public.portal_members m
-   where m.id=(select auth.uid()) and m.job_title in ('chair','vice')
+   where m.id=(select auth.uid()) and m.job_title in ('chair','vice','team_lead','part_lead')
   )
  )
 $$;
