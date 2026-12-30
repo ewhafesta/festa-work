@@ -1,0 +1,13 @@
+/* Webfonts used in the notice body only. Font files load when used. */
+@import url('https://cdn.jsdelivr.net/gh/fonts-archive/Paperlogy/Paperlogy.css');
+@import url('https://cdn.jsdelivr.net/gh/Freesentation/freesentation@main/Freesentation.css');
+@import url('https://hangeul.pstatic.net/hangeul_static/css/nanum-square.css');
+@import url('https://hangeul.pstatic.net/hangeul_static/css/nanum-square-round.css');
+@import url('https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@400;700&family=Nanum+Myeongjo:wght@400;700&family=Noto+Sans+KR:wght@100..900&display=swap');
+@import url('https://cdn.jsdelivr.net/npm/@fontsource-variable/source-han-sans-vf@5.2.1/index.css');
+@font-face{font-family:SBAggro;src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2108@1.1/SBAggroM.woff') format('woff');font-style:normal;font-weight:400 500;font-display:swap}
+@font-face{font-family:SBAggro;src:url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2108@1.1/SBAggroB.woff') format('woff');font-style:normal;font-weight:700;font-display:swap}
+/* All media widths fit both the desktop and mobile notice cards. */
+.rich-body img[data-media-path],.rich-body video[data-media-path]{display:block;max-width:100%;height:auto;max-height:720px;object-fit:contain;margin:10px 0;border-radius:6px}
+.rich-body video[data-media-path]{width:100%;background:#191919;aspect-ratio:16/9;max-height:65vh}
+.rich-body [data-media-status=error]{min-height:2.5em;outline:1px dashed #a9a9a9}
