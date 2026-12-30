@@ -1818,19 +1818,23 @@ async function organizationPage(main){
    for(const c of data){const phone=String(c.phone||"");list.append(el("article",{class:"panel emergency-card"},el("div",{class:"emergency-main"},el("div",{class:"eyebrow"},c.team_id?team(c.team_id):"위원회 공통"),el("h3",{},c.name),el("p",{class:"meta"},c.role||"비상 연락처")),el("a",{class:"emergency-phone",href:"tel:"+phone.replace(/[^+0-9]/g,"")},phone),canManageReference()?el("div",{class:"actions"},btn("수정",()=>editEmergencyContact(c),"btn small"),btn("삭제",()=>removeEmergencyContact(c),"btn small danger")):null));}
   }catch(e){list.append(el("div",{class:"empty"},"비상 연락망 저장소를 준비 중이에요. 관리자에게 문의해 주세요."));}return;
  }
- const [{data:personal,error:pe},{data:teamStatuses,error:te}]=await Promise.all([
-  db.from("portal_member_status_messages").select("*"),db.from("portal_dashboard_team_status").select("*")
+ const [{data:personal,error:pe},{data:teamStatuses,error:te},{data:publicInfo,error:ie}]=await Promise.all([
+  db.from("portal_member_status_messages").select("*"),db.from("portal_dashboard_team_status").select("*"),db.rpc("portal_org_member_summary")
  ]);
  if(!main.isConnected)return;
  if(pe)main.append(el("p",{class:"error"},"개인 상태메시지를 불러오지 못했어요."));
+ if(ie)main.append(el("p",{class:"error"},"조직도 학과 정보를 불러오지 못했어요."));
+ const infoMap=new Map((publicInfo||[]).map(r=>[r.member_id,r]));
  const personalMap=new Map((personal||[]).map(r=>[r.member_id,r.message]));
  const teamMap=new Map((te?[]:teamStatuses||[]).map(r=>[r.team_id,r.message]));
  const personRow=m=>{
   const status=personalMap.get(m.id)||(["chair","vice","team_lead","deputy_lead","part_lead"].includes(m.job_title)?teamMap.get(m.team_id):"")||"";
+  const info=infoMap.get(m.id);
   const short=Array.from(status).length>12?Array.from(status).slice(0,12).join("")+"…":status;
   return el("div",{class:"org-person"},el("span",{class:"avatar"},(m.name||"?").slice(0,1)),
    el("span",{class:"org-person-info"},el("span",{class:"org-name-line"},el("strong",{},m.name),
-    short?el("span",{class:"org-status",title:status},short):null),el("small",{},jobLabel(m.job_title))),
+    short?el("span",{class:"org-status",title:status},short):null),el("small",{},jobLabel(m.job_title)),
+    info&&(info.department||info.student_prefix)?el("small",{class:"meta"},[info.department,info.student_prefix?info.student_prefix+"학번":""].filter(Boolean).join(" · ")):null),
    m.id===me.id?btn("수정",()=>run(openMyStatus),"btn small org-status-edit"):null);
  };
  const byTeam=new Map(teams.map(t=>[t.id,members.filter(m=>m.team_id===t.id&&m.active!==false&&!m.removed_at)]));
@@ -2593,6 +2597,28 @@ async function adminCall(payload){
  if(error){let msg=error.message;try{const res=await error.context.json();msg=res.error||msg;}catch{}throw Error(msg);}
  if(data?.error)throw Error(data.error);
 }
+async function editMemberInfo(m){
+ if(me.job_title!=="chair"){toast("위원장만 회원정보를 수정할 수 있어요.");return;}
+ const {data,error}=await db.from("portal_member_private").select("department,student_number,phone").eq("member_id",m.id).maybeSingle();
+ if(error)throw error;
+ const department=input("text",data?.department||"",{maxLength:100,placeholder:"예: 디자인학과",autocomplete:"organization-title"});
+ const student=input("text",data?.student_number||"",{maxLength:20,placeholder:"학번",autocomplete:"off"});
+ const phone=input("tel",data?.phone||"",{maxLength:25,placeholder:"예: 010-1234-5678",autocomplete:"tel"});
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"회원정보 저장");
+ const form=el("form",{class:"form",onsubmit:async e=>{
+  e.preventDefault();err.textContent="";
+  const number=student.value.trim(),tel=phone.value.trim();
+  if(number&&!/^[0-9A-Za-z-]{4,20}$/.test(number)){err.textContent="학번은 영문·숫자·하이픈으로 입력해 주세요.";return;}
+  if(tel&&(!/^[+0-9() .-]+$/.test(tel)||tel.replace(/\D/g,"").length<9||tel.replace(/\D/g,"").length>15)){err.textContent="전화번호를 확인해 주세요.";return;}
+  save.disabled=true;
+  try{
+   const {error}=await db.from("portal_member_private").upsert({member_id:m.id,department:department.value.trim()||null,student_number:number||null,phone:tel||null,updated_at:new Date().toISOString()},{onConflict:"member_id"});
+   if(error)throw error;closeModal();toast("회원정보를 저장했어요.");
+  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+ }},el("p",{class:"meta"},"전체 학번과 전화번호는 위원장만 조회하고 수정할 수 있어요."),
+ field("학과",department),field("학번",student),field("전화번호",phone),err,save);
+ dialog("회원정보 수정 · "+m.name,form);
+}
 function accounts(main){
  header(main,"위원 관리","소속별 직책과 개인 계정을 관리하세요.",[btn("+ 위원 계정 발급",()=>accountForm(),"btn primary")]);
  main.append(el("div",{class:"notice"},"홍보디자인팀은 세 파트를 모두 포함하는 상위 팀이에요. 팀장·부팀장 등은 팀에 직접 소속하고, 파트원은 기존처럼 각 파트에 배정하세요."));
@@ -2604,6 +2630,7 @@ function accounts(main){
    if(m.role==="admin"&&m.id!==me.id){toast("다른 관리자 계정은 변경할 수 없어요.");return;}if(!isAdmin()){toast("계정 수정 권한이 없어요.");return;}accountForm(m);
   }},el("div",{class:"row between"},el("strong",{},m.name+(m.id===me.id?" · 본인":"")),el("span",{class:"pill "+(memberAvailable(m)?"":"cancelled")},memberState(m))),
    el("div",{class:"meta"},m.username+" · "+jobLabel(m.job_title))),
+   me.job_title==="chair"?btn("회원정보 수정",()=>run(()=>editMemberInfo(m)),"btn small"):null,
    me.job_title==="chair"&&m.id!==me.id&&m.job_title!=="chair"?btn("계정 삭제",()=>deleteAccountDialog(m),"btn small danger"):null))):el("p",{class:"meta"},"등록된 위원이 없어요.");
  };
  for(const t of teams.filter(t=>!t.parent_id)){
