@@ -558,11 +558,43 @@ function collaborationPage(main){
  const pro=el("section",{class:"cn-workspace panel section"},el("h2",{},"카드뉴스 작업공간"),
   el("p",{class:"meta"},"제작 프로젝트를 불러오는 중이에요."));
  const other=el("section",{class:"panel section cn-general"});
- main.append(pro,other);drawGeneralRequests(other);
+ const cheers=el("section",{class:"panel section cheer-space"});main.append(pro,other,cheers);drawGeneralRequests(other);run(()=>cheerSpace(cheers));
  run(async()=>{
   try{const {data,error}=await db.rpc("portal_cardnews_overview");if(error)throw error;if(!pro.isConnected)return;cnProjects=data||[];drawCardnews(pro);}
   catch(e){if(pro.isConnected)pro.replaceChildren(el("h2",{},"카드뉴스 작업공간"),el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render(),"btn small"));}
  });
+}
+async function cheerSpace(section){
+ const wall=el("div",{class:"cheer-wall"}),message=el("textarea",{maxLength:100,rows:2,required:true,placeholder:"익명의 응원을 남겨 주세요 ♡"});
+ const count=el("small",{class:"meta"},"0/100"),err=el("p",{class:"error",role:"alert"}),send=el("button",{type:"submit",class:"btn primary"},"♡ 응원 보내기");
+ message.addEventListener("input",()=>{count.textContent=message.value.length+"/100";});
+ let loading=false;
+ const load=async()=>{
+  if(loading)return;loading=true;shuffle.disabled=true;
+  try{
+   const {data,error}=await db.rpc("portal_cheer_bubbles_list");if(error)throw error;if(!section.isConnected)return;
+   wall.replaceChildren(...((data||[]).length?(data||[]).map((b,i)=>{
+    const colors=["mint","peach","lemon","lilac"],color=colors[Math.floor(Math.random()*colors.length)];
+    return el("article",{class:"cheer-bubble "+color},el("span",{class:"cheer-spark","aria-hidden":"true"},["✧","♡","✦","❀"][i%4]),
+     el("p",{},b.body),b.mine||me.job_title==="chair"?btn("삭제",()=>run(async()=>{
+      if(!window.confirm("이 응원 말풍선을 삭제할까요?"))return;
+      const {error}=await db.rpc("portal_cheer_bubble_delete",{p_id:b.id});if(error)throw error;await load();toast("응원을 삭제했어요.");
+     }),"cheer-delete"):null);
+   }):[el("p",{class:"empty"},"첫 번째 응원을 남겨 주세요 ♡")]));
+  }catch(e){wall.replaceChildren(el("p",{class:"error"},errorText(e)));}
+  finally{loading=false;shuffle.disabled=false;}
+ };
+ const shuffle=btn("↻ 말풍선 섞기",()=>run(load),"btn small");
+ const form=el("form",{class:"cheer-form",onsubmit:async e=>{
+  e.preventDefault();if(!message.value.trim())return;send.disabled=true;err.textContent="";
+  try{
+   const {error}=await db.rpc("portal_cheer_bubble_add",{p_body:message.value.trim()});if(error)throw error;
+   message.value="";count.textContent="0/100";await load();toast("응원을 남겼어요 ♡");
+  }catch(ex){err.textContent=errorText(ex);}finally{send.disabled=false;}
+ }},message,el("div",{class:"row between"},count,send),err);
+ section.replaceChildren(el("div",{class:"row between sectionhead"},el("div",{},el("div",{class:"eyebrow"},"CHEER BUBBLES"),el("h2",{},"몰래 전하는 응원 ♡")),shuffle),
+  el("p",{class:"meta"},"이름 없이 서로를 응원해요. 말풍선은 매번 섞여요."),form,wall);
+ await load();
 }
 function drawGeneralRequests(other){
  const available=teamOptions();
