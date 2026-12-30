@@ -32,7 +32,7 @@ Deno.serve(async(req:Request)=>{
   const db=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
   const {data:{user},error:authError}=await db.auth.getUser(token);
   if(authError||!user)return reply(401,"로그인 상태를 확인해 주세요.");
-  const {data:caller,error:callerError}=await db.from("portal_members").select("id,role,active,removed_at,suspended_until").eq("id",user.id).maybeSingle();
+  const {data:caller,error:callerError}=await db.from("portal_members").select("id,role,job_title,active,removed_at,suspended_until").eq("id",user.id).maybeSingle();
   if(callerError||!caller||caller.role!=="admin"||!available(caller))return reply(403,"활성 관리자만 사용할 수 있어요.");
   const raw=await req.text();if(raw.length>5000)return reply(413,"요청이 너무 커요.");
   let p:Record<string,unknown>;try{p=JSON.parse(raw);}catch{return reply(400,"입력 내용을 확인해 주세요.");}
@@ -51,6 +51,7 @@ Deno.serve(async(req:Request)=>{
    return !error&&(count??0)<50;
   };
   if(p.action==="create"){
+   if(p.job_title==="chair")return reply(403,"위원장 계정은 이 화면에서 발급할 수 없어요.");
    const job=await jobFor(p.team_id,p.job_title);
    const permissions=permissionsFor(job,p);
    if(!permissions)return reply(400,"직책에 맞는 권한을 확인해 주세요.");
@@ -66,8 +67,13 @@ Deno.serve(async(req:Request)=>{
    return reply(200);
   }
   if(!validId(p.id))return reply(400,"위원 정보를 확인해 주세요.");
-  const {data:target,error:targetError}=await db.from("portal_members").select("id,role,active,removed_at,suspended_until,team_id,job_title,can_delete_all,can_manage_calendar").eq("id",p.id).maybeSingle();
+  const {data:target,error:targetError}=await db.from("portal_members").select("id,role,active,removed_at,suspended_until,team_id,job_title,can_delete_all,can_manage_calendar,account_deleted_at").eq("id",p.id).maybeSingle();
   if(targetError||!target)return reply(404,"위원을 찾을 수 없어요.");
+  if(target.account_deleted_at)return reply(403,"삭제된 계정은 변경할 수 없어요.");
+  if((target.job_title==="chair"||p.job_title==="chair")&&caller.job_title!=="chair")
+   return reply(403,"위원장만 위원장 계정을 관리할 수 있어요.");
+  if(p.action==="update"&&target.job_title==="chair"&&p.job_title!=="chair")
+   return reply(403,"위원장 직책은 이 화면에서 변경할 수 없어요.");
   const self=target.id===caller.id;
   if(target.role==="admin"&&!self)return reply(403,"다른 관리자 계정은 변경할 수 없어요.");
   if(p.action==="update"){
