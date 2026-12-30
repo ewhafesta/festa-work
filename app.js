@@ -942,7 +942,7 @@ function taskPage(main){
  main.append(completed);
 }
 
-let assignmentPage=1,assignmentKey="",finishedPage=1,finishedOpen=false,spaceTeam="",checklistDay="";
+let assignmentPage=1,assignmentKey="",finishedPage=1,finishedOpen=false,spaceTeam="",checklistDay="",checklistToday=today();
 async function loadTaskAssignments(){
  const rows=[];
  for(let start=0;;start+=1000){
@@ -983,6 +983,11 @@ async function drawTaskAssignments(board,rows){
     waitingPeople.some(a=>a.member_id===me.id)?btn("업무 수락",()=>run(()=>acceptTask(r.id)),"btn small primary"):null)));
   }
   const personal=el("section",{class:"panel assignment-section"},el("h2",{},"개인별 업무"));
+  const otherPages=new Map();
+  activeRows.forEach((r,i)=>{for(const a of byRecord.get(r.id)||[])if(a.accepted_at&&Math.floor(i/10)+1!==assignmentPage){
+   if(!otherPages.has(a.member_id))otherPages.set(a.member_id,new Set());
+   otherPages.get(a.member_id).add(Math.floor(i/10)+1);
+  }});
   const ordered=members.filter(m=>memberAvailable(m)&&!["chair","vice"].includes(m.job_title)&&
    (seesAllTeams()||requestTeamMember(m.team_id,me.team_id)||requestTeamMember(me.team_id,m.team_id))&&
    teamFilterMatches(m.team_id,filterTeam)).sort((a,b)=>a.id===me.id?-1:b.id===me.id?1:
@@ -991,7 +996,8 @@ async function drawTaskAssignments(board,rows){
   for(const m of ordered){
    const items=people.get(m.id)||[];
    personal.append(el("div",{class:"personal-task-group"},el("h3",{},m.name+(m.id===me.id?" · 나":"")+" · "+team(m.team_id)),
-    ...(items.length?items.map(r=>taskRow(r)):[el("p",{class:"meta"},"수락한 업무가 없어요.")])));
+    ...(items.length?items.map(r=>taskRow(r)):otherPages.has(m.id)?[]:[el("p",{class:"meta"},"수락한 업무가 없어요.")]),
+    ...(otherPages.has(m.id)?[el("div",{class:"row"},...[...otherPages.get(m.id)].map(n=>btn(n+"페이지 업무 보기",()=>{assignmentPage=n;run(()=>drawTaskAssignments(board,rows));},"btn small")))]:[])));
   }
   if(unassigned.length)personal.append(el("div",{class:"personal-task-group"},el("h3",{},"담당 미지정"),...unassigned.map(r=>taskRow(r))));
   const done=rows.filter(r=>["done","cancelled"].includes(r.status)),donePages=Math.max(1,Math.ceil(done.length/10));finishedPage=Math.min(finishedPage,donePages);
@@ -1005,6 +1011,21 @@ async function drawTaskAssignments(board,rows){
   board.replaceChildren(waiting,personal,...(otherPending.length?[others]:[]),...(pages>1?[cnPager(assignmentPage,pages,n=>{assignmentPage=n;run(()=>drawTaskAssignments(board,rows));})]:[]),complete);
  }catch(e){if(board.isConnected)board.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>run(()=>drawTaskAssignments(board,rows))));}
 }
+// Refresh the daily checklist at the Seoul day boundary when it is open.
+function updateChecklistDay(){
+ const current=today();
+ if(current!==checklistToday){
+  const followToday=!checklistDay||checklistDay===checklistToday;
+  checklistToday=current;
+  if(followToday){checklistDay=current;if(page==="space"&&!modal.open)render();}
+ }
+}
+function scheduleChecklistDay(){
+ const now=new Date(),next=new Date(today()+"T00:00:00+09:00").getTime()+86400000;
+ setTimeout(()=>{updateChecklistDay();scheduleChecklistDay();},Math.max(1000,next-now.getTime()+100));
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)updateChecklistDay();});
+scheduleChecklistDay();
 async function teamSpacePage(main){
  const allowed=teams.filter(t=>t.unit_type!=="leadership"||["chair","vice"].includes(t.id));
  if(me.job_title==="chair"){
@@ -1015,7 +1036,8 @@ async function teamSpacePage(main){
  const layout=el("div",{class:"team-space-layout"}),checkPanel=el("section",{class:"panel space-checklist"}),wall=el("section",{class:"panel space-wall"});
  main.append(layout);layout.append(checkPanel,wall);
  const refreshSpace=()=>{if(main.isConnected)render();};
- if(!checklistDay)checklistDay=today();
+ if(!checklistDay||checklistDay===checklistToday)checklistDay=today();
+ checklistToday=today();
  const {data:checks,error:ce}=await db.from("portal_team_checklist").select("*").eq("member_id",me.id).eq("checked",false).lte("due_on",checklistDay).order("due_on").order("created_at");
  if(!main.isConnected)return;
  const drawChecks=()=>{
