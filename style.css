@@ -826,3 +826,10 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .team-bubble:nth-child(3n){width:96%;justify-self:center}
 @keyframes team-bob{from{transform:translate(-2px,-4px) rotate(-.7deg)}to{transform:translate(3px,5px) rotate(.7deg)}}
 .team-wall-history{display:grid;gap:6px}.team-wall-history summary{cursor:pointer;color:#46684d}
+
+/* Keep checklist controls and text aligned at the left on narrow screens. */
+.space-checklist .space-check-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px}
+.space-checklist .space-check-row label{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:start;justify-content:start;gap:9px;min-width:0;text-align:left}
+.space-checklist .space-check-row input[type="checkbox"]{width:18px;height:18px;min-width:18px;max-width:18px;margin:3px 0 0;padding:0}
+.space-checklist .space-check-row label span{min-width:0;overflow-wrap:anywhere;word-break:normal;text-align:left}
+.space-checklist .space-add input{flex:1 1 0;width:0;min-width:0}

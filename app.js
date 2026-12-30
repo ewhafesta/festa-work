@@ -397,7 +397,7 @@ function render(){
   el("button",{type:"button",class:"mobile-link "+(["space","request","room","attendance","notices","festival","organization","accounts"].includes(page)?"active":""),onclick:moreMenu},icon("more"),el("span",{},"더보기")));
  const main=el("main",{class:"main"});
  app.replaceChildren(el("div",{class:"shell"},topbar,main,mobile));
- if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="room")roomPage(main);else if(page==="request")collaborationPage(main);else if(page==="task")taskPage(main);else if(page==="space")run(()=>teamSpacePage(main));else if(page==="attendance")attendancePage(main);else if(page==="notices")noticePage(main);else if(page==="festival")festivalInfoPage(main);else if(page==="organization")organizationPage(main);else if(page==="accounts"&&(isAdmin()||me?.job_title==="chair"))accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
+ if(page==="home")home(main);else if(page==="calendar")calendar(main);else if(page==="meeting")meetings(main);else if(page==="room")roomPage(main);else if(page==="request")collaborationPage(main);else if(page==="task")taskPage(main);else if(page==="activity")myActivityPage(main);else if(page==="space")run(()=>teamSpacePage(main));else if(page==="attendance")attendancePage(main);else if(page==="notices")noticePage(main);else if(page==="festival")festivalInfoPage(main);else if(page==="organization")organizationPage(main);else if(page==="accounts"&&(isAdmin()||me?.job_title==="chair"))accounts(main);else if(kinds[page])listPage(main,page);else{page="home";home(main);}
 }
 function header(main,title,desc,extra=[]){main.append(el("div",{class:"top"},el("div",{},el("div",{class:"eyebrow"},"EFWORK / WORKSPACE"),el("h1",{},title),el("p",{},desc)),el("div",{class:"actions"},btn("↻ 새로고침",refresh),...extra)));}
 function card(r){
@@ -465,31 +465,64 @@ function teamStatusForm(t,row){
   catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
  }},field("상태메시지 · 최대 160자",message),err,save));
 }
-async function loadMyComments(){
- const rows=[];
- for(let start=0;;start+=1000){
-  const {data,error}=await db.from("portal_comments").select("*").eq("author_id",me.id).order("created_at",{ascending:false}).order("id").range(start,start+999);
-  if(error)throw error;rows.push(...(data||[]));if(!data||data.length<1000)return rows;
- }
+const activityPreviewSize=3,activityPageSize=10;
+let activityTab="posts",activityPageNo=1;
+async function myActivityPosts(){
+ const notices=await internalRpc("portal_notice_list");
+ return [...records.filter(r=>r.created_by===me.id).map(r=>({date:r.created_at,record:r})),
+  ...(notices||[]).filter(n=>n.author_id===me.id).map(n=>({date:n.created_at,notice:n}))]
+  .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+async function myCommentPage(offset,limit){
+ const {data,error}=await db.from("portal_comments").select("id,record_id,parent_id,body,created_at")
+  .eq("author_id",me.id).order("created_at",{ascending:false}).order("id",{ascending:false}).range(offset,offset+limit-1);
+ if(error)throw error;return data||[];
+}
+function activityPostItem(item){
+ const r=item.record,n=item.notice;
+ return r?btn(r.title+" · "+(kinds[r.kind]||"글"),()=>run(()=>details(r)),"record"):
+  btn(n.title+" · 공지",()=>noticeDetails(n),"record");
+}
+function activityCommentItem(c){
+ const r=records.find(x=>x.id===c.record_id);
+ return el("article",{class:"comment activity-comment"},el("small",{class:"meta"},(c.parent_id?"답글":"댓글")+" · "+fmt(c.created_at)),
+  richRender(c.body),r?btn(r.title+" 보기",()=>run(()=>details(r)),"btn small"):null);
 }
 async function myActivityDialog(){
  const body=el("div",{class:"form"},el("p",{class:"meta"},"내 글과 댓글을 불러오는 중이에요."));dialog("내 글·댓글",body);
- const [comments,notices]=await Promise.all([
-  loadMyComments().catch(e=>{body.replaceChildren(el("p",{class:"error"},errorText(e)));throw e;}),
-  internalRpc("portal_notice_list").catch(()=>[])
- ]);
- if(!body.isConnected)return;
- const mine=records.filter(r=>r.created_by===me.id).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
- const ownNotices=(notices||[]).filter(n=>n.author_id===me.id);
- const postList=el("div",{class:"form"},...mine.map(r=>btn(r.title+" · "+(kinds[r.kind]||"글"),()=>run(()=>details(r)),"record")), ...ownNotices.map(n=>btn(n.title+" · 공지",()=>noticeDetails(n),"record")));
- if(!mine.length&&!ownNotices.length)postList.append(el("p",{class:"meta"},"작성한 글이 없어요."));
- const commentList=el("div",{class:"form"},...comments.map(c=>{
-  const r=records.find(x=>x.id===c.record_id);
-  return el("article",{class:"comment"},el("small",{class:"meta"},(c.parent_id?"답글":"댓글")+" · "+fmt(c.created_at)),richRender(c.body),
-   r?btn(r.title+" 보기",()=>run(()=>details(r)),"btn small"):null);
- }));
- if(!comments.length)commentList.append(el("p",{class:"meta"},"작성한 댓글이 없어요."));
- body.replaceChildren(el("h3",{},"내가 쓴 글"),postList,el("h3",{},"내가 쓴 댓글·답글"),commentList);
+ try{
+  const [posts,comments]=await Promise.all([myActivityPosts(),myCommentPage(0,activityPreviewSize)]);
+  if(!body.isConnected)return;
+  const more=tab=>{closeModal();activityTab=tab;activityPageNo=1;go("activity");};
+  body.replaceChildren(el("h3",{},"최근 내가 쓴 글"),...(posts.length?posts.slice(0,activityPreviewSize).map(activityPostItem):[el("p",{class:"meta"},"작성한 글이 없어요.")]),
+   btn("글 전체 보기 ›",()=>more("posts"),"btn small"),el("h3",{},"최근 내가 쓴 댓글·답글"),
+   ...(comments.length?comments.map(activityCommentItem):[el("p",{class:"meta"},"작성한 댓글이 없어요.")]),btn("댓글 전체 보기 ›",()=>more("comments"),"btn small"));
+ }catch(e){if(body.isConnected)body.replaceChildren(el("p",{class:"error"},errorText(e)));}
+}
+function myActivityPage(main){
+ header(main,"내 글·댓글","작성한 글과 댓글을 최근 순으로 확인하세요.",[btn("‹ 대시보드",()=>go("home"),"btn small")]);
+ const panel=el("section",{class:"panel form"});main.append(panel);
+ const draw=async()=>{
+  const tab=activityTab,number=activityPageNo;
+  panel.replaceChildren(internalTabs([["posts","내가 쓴 글"],["comments","댓글·답글"]],tab,id=>{activityTab=id;activityPageNo=1;render();}),
+   el("p",{class:"meta"},"불러오는 중이에요."));
+  try{
+   let rows,hasNext;
+   if(tab==="posts"){
+    const all=await myActivityPosts(),start=(number-1)*activityPageSize;
+    rows=all.slice(start,start+activityPageSize);hasNext=all.length>start+activityPageSize;
+   }else{
+    const fetched=await myCommentPage((number-1)*activityPageSize,activityPageSize+1);
+    rows=fetched.slice(0,activityPageSize);hasNext=fetched.length>activityPageSize;
+   }
+   if(!panel.isConnected)return;
+   const pager=el("div",{class:"cn-pagination"},el("button",{type:"button",class:"btn small",disabled:number===1,onclick:()=>{activityPageNo--;render();}},"‹ 이전"),
+    el("span",{class:"meta"},number+"페이지"),el("button",{type:"button",class:"btn small",disabled:!hasNext,onclick:()=>{activityPageNo++;render();}},"다음 ›"));
+   panel.replaceChildren(internalTabs([["posts","내가 쓴 글"],["comments","댓글·답글"]],tab,id=>{activityTab=id;activityPageNo=1;render();}),
+    ...(rows.length?rows.map(tab==="posts"?activityPostItem:activityCommentItem):[el("p",{class:"meta"},"작성한 내용이 없어요.")]),pager);
+  }catch(e){if(panel.isConnected)panel.append(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>run(draw),"btn small"));}
+ };
+ run(draw);
 }
 function cards(list){return list.length?el("div",{class:"grid"},...list.map(card)):el("div",{class:"empty"},"아직 등록된 항목이 없어요.");}
 function active(r){return !["done","cancelled"].includes(r.status);}
@@ -947,7 +980,7 @@ function taskPage(main){
  main.append(completed);
 }
 
-let assignmentPage=1,assignmentKey="",finishedPage=1,finishedOpen=false,spaceTeam="",checklistDay="",checklistToday=today();
+let assignmentPage=1,assignmentKey="",finishedPage=1,finishedOpen=false,spaceTeam="",checklistDay="",checklistToday=today(),checklistPage=1;
 async function loadTaskAssignments(){
  const rows=[];
  for(let start=0;;start+=1000){
@@ -1051,7 +1084,7 @@ async function teamSpacePage(main){
  const {data:checks,error:ce}=await db.from("portal_team_checklist").select("*").eq("member_id",me.id).eq("checked",false).lte("due_on",checklistDay).order("due_on").order("created_at");
  if(!main.isConnected)return;
  const drawChecks=()=>{
-  const date=input("date",checklistDay,{required:true,onchange:e=>{if(e.target.value){checklistDay=e.target.value;refreshSpace();}}});
+  const date=input("date",checklistDay,{required:true,onchange:e=>{if(e.target.value){checklistDay=e.target.value;checklistPage=1;refreshSpace();}}});
   const text=input("text","",{maxLength:200,required:true,placeholder:"할 일을 적어 주세요"}),err=el("p",{class:"error",role:"alert"});
   const form=el("form",{class:"space-add",onsubmit:async e=>{
    e.preventDefault();if(!text.value.trim())return;
@@ -1059,10 +1092,12 @@ async function teamSpacePage(main){
    if(error){err.textContent=errorText(error);return;}refreshSpace();
   }},text,el("button",{type:"submit",class:"btn small primary"},"추가"));
   checkPanel.replaceChildren(el("h2",{},"내 할 일"),el("p",{class:"meta"},"미완료 할 일은 다음 날에도 표시돼요."),
-   el("div",{class:"space-date"},field("기준 날짜",date),btn("오늘",()=>{checklistDay=today();refreshSpace();},"btn small")),form,err);
+   el("div",{class:"space-date"},field("기준 날짜",date),btn("오늘",()=>{checklistDay=today();checklistPage=1;refreshSpace();},"btn small")),form,err);
   if(ce){checkPanel.append(el("p",{class:"error"},errorText(ce)));return;}
   if(!checks?.length)checkPanel.append(el("p",{class:"meta"},"남은 할 일이 없어요."));
-  for(const c of checks||[]){
+  const checkPages=Math.max(1,Math.ceil((checks||[]).length/10));
+  checklistPage=Math.min(checklistPage,checkPages);
+  for(const c of (checks||[]).slice((checklistPage-1)*10,checklistPage*10)){
    const box=input("checkbox","",{onchange:async ()=>{
     box.disabled=true;const {error}=await db.from("portal_team_checklist").update({checked:true}).eq("id",c.id);
     if(error){box.checked=false;box.disabled=false;err.textContent=errorText(error);return;}refreshSpace();
@@ -1072,14 +1107,21 @@ async function teamSpacePage(main){
     const {error}=await db.from("portal_team_checklist").delete().eq("id",c.id);if(error)throw error;refreshSpace();
    }),"btn small")));
   }
+  if(checkPages>1)checkPanel.append(cnPager(checklistPage,checkPages,n=>{checklistPage=n;drawChecks();}));
  };
  drawChecks();
  const shared=spaceTeam==="chair";
- let wallQuery=db.from("portal_team_wall").select("*").eq("team_id",spaceTeam).eq("shared_leadership",shared);
- const {data:posts,error:we}=await wallQuery.order("created_at",{ascending:false}).limit(200);
+ const loadWallPage=async (teamId,isShared,number)=>{
+  const start=(number-1)*6;
+  const {data,error,count}=await db.from("portal_team_wall").select("*",{count:"exact"}).eq("team_id",teamId)
+   .eq("shared_leadership",isShared).order("created_at",{ascending:false}).order("id",{ascending:false}).range(start,start+5);
+  if(error)throw error;return {posts:data||[],total:Math.max(1,Math.ceil((count||0)/6)),count:count||0};
+ };
+ let firstWall,wallError;
+ try{firstWall=await loadWallPage(spaceTeam,shared,1);}catch(e){wallError=e;}
  if(!main.isConnected)return;
  wall.append(el("h2",{},spaceLabel(spaceTeam)+" 담벼락"),el("p",{class:"meta"},"말풍선을 누르면 글 전체를 볼 수 있어요."));
- if(we){wall.append(el("p",{class:"error"},errorText(we)));return;}
+ if(wallError){wall.append(el("p",{class:"error"},errorText(wallError)));return;}
  const canPost=spaceTeam===me.team_id||(leadership&&spaceTeam==="chair");
  const showPost=post=>{
   const body=el("div",{class:"form"},el("p",{class:"wall-body"},post.body),
@@ -1093,17 +1135,20 @@ async function teamSpacePage(main){
  };
  const bubbles=el("div",{class:"team-bubble-field","aria-label":"담벼락 말풍선"}),pager=el("div");
  let bubblePage=1;
- const drawBubbles=()=>{
-  const total=Math.max(1,Math.ceil((posts||[]).length/6));
-  bubblePage=Math.min(bubblePage,total);bubbles.replaceChildren();pager.replaceChildren();
-  const current=(posts||[]).slice((bubblePage-1)*6,bubblePage*6);
+ const drawBubbles=(data=firstWall)=>{
+  const total=data.total;
+  bubbles.replaceChildren();pager.replaceChildren();
+  const current=data.posts;
   if(!current.length)bubbles.append(el("p",{class:"bubble-empty"},"아직 말풍선이 없어요. 첫 글을 남겨 보세요."));
   for(const post of current){
    const shade=["mint","cream","sky","peach"][Array.from(post.id).reduce((n,c)=>n+c.charCodeAt(0),0)%4];
    bubbles.append(el("button",{type:"button",class:"team-bubble "+shade,onclick:()=>showPost(post)},
     el("span",{class:"team-bubble-text"},post.body),el("small",{},member(post.author_id))));
   }
-  if(total>1)pager.append(cnPager(bubblePage,total,n=>{bubblePage=n;drawBubbles();}));
+  if(total>1)pager.append(cnPager(bubblePage,total,n=>run(async()=>{
+   const next=await loadWallPage(spaceTeam,shared,n);if(!wall.isConnected)return;
+   bubblePage=n;drawBubbles(next);
+  })));
  };
  drawBubbles();wall.append(bubbles,pager);
  if(canPost){
@@ -1115,19 +1160,18 @@ async function teamSpacePage(main){
   }},text,err,save));
  }
  if(shared&&leadership){
-  const {data:oldPosts,error:oldError}=await db.from("portal_team_wall").select("*").eq("team_id",me.team_id).eq("shared_leadership",false).order("created_at",{ascending:false}).limit(200);
-  if(!main.isConnected)return;
-  if(oldError)wall.append(el("p",{class:"error"},errorText(oldError)));
-  else if(oldPosts?.length){
-   const history=el("details",{class:"team-wall-history"},el("summary",{},"이전 개인 담벼락 ("+oldPosts.length+")"));
-   const field=el("div",{class:"team-bubble-field"}),pages=el("div");let n=1;
-   const draw=()=>{
-    field.replaceChildren();pages.replaceChildren();
-    for(const post of oldPosts.slice((n-1)*6,n*6))field.append(el("button",{type:"button",class:"team-bubble cream",onclick:()=>showPost(post)},el("span",{class:"team-bubble-text"},post.body),el("small",{},member(post.author_id))));
-    if(oldPosts.length>6)pages.append(cnPager(n,Math.ceil(oldPosts.length/6),v=>{n=v;draw();}));
-   };
-   draw();history.append(field,pages);wall.append(history);
-  }
+  const history=el("details",{class:"team-wall-history"},el("summary",{},"이전 개인 담벼락"));
+  const field=el("div",{class:"team-bubble-field"}),pages=el("div");let n=1;
+  const draw=async()=>{
+   field.replaceChildren(el("p",{class:"meta"},"불러오는 중이에요."));pages.replaceChildren();
+   try{
+    const data=await loadWallPage(me.team_id,false,n);if(!history.isConnected)return;
+    field.replaceChildren(...(data.posts.length?data.posts.map(post=>el("button",{type:"button",class:"team-bubble cream",onclick:()=>showPost(post)},el("span",{class:"team-bubble-text"},post.body),el("small",{},member(post.author_id)))):[el("p",{class:"meta"},"이전 글이 없어요.")]));
+    if(data.total>1)pages.append(cnPager(n,data.total,v=>{n=v;run(draw);}));
+   }catch(e){field.replaceChildren(el("p",{class:"error"},errorText(e)));}
+  };
+  history.addEventListener("toggle",()=>{if(history.open)run(draw);});
+  history.append(field,pages);wall.append(history);
  }
 
 }
@@ -1847,16 +1891,20 @@ function editEmergencyContact(row){
 }
 async function removeEmergencyContact(row){if(!window.confirm("이 연락처를 삭제할까요?"))return;await run(async()=>{const {error}=await db.from("portal_emergency_contacts").delete().eq("id",row.id);if(error)throw error;render();toast("비상 연락처를 삭제했어요.");});}
 
+let genericListPage=1,genericListKey="";
 function listPage(main,kind){
  const desc={task:"팀별 업무와 담당자, 진행률을 공유하세요.",request:"다른 팀에 제작과 협업을 요청하고 진행 상황을 확인하세요.",meeting:"회의 시간을 공유하고 참석 가능 여부를 모아 보세요.",room:"위원회실 사용 시간을 확인하고 예약하세요."};
  header(main,kinds[kind],desc[kind],[btn("+ "+kinds[kind]+" 등록",()=>editForm(null,kind),"btn primary")]);
  const availableTeams=kind==="task"&&!seesAllTeams()?teamOptions().filter(([id])=>id===me.team_id):teamOptions();
- const ts=select([["","모든 팀"],...availableTeams],filterTeam,{onchange:e=>{filterTeam=e.target.value;render();}});
- const st=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;render();}});
+ const ts=select([["","모든 팀"],...availableTeams],filterTeam,{onchange:e=>{filterTeam=e.target.value;genericListPage=1;render();}});
+ const st=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;genericListPage=1;render();}});
  main.append(el("div",{class:"filters"},ts,st));
  let rs=records.filter(r=>r.kind===kind&&(!filterTeam||r.team_id===filterTeam||r.target_team_id===filterTeam)&&(!filterStatus||r.status===filterStatus)).reverse();
- if(["meeting","room"].includes(kind))rs.sort((a,b)=>a.start_at.localeCompare(b.start_at));
- main.append(cards(rs));
+ if(["meeting","room"].includes(kind))rs.sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
+ const key=[kind,filterTeam,filterStatus].join(":");if(key!==genericListKey){genericListKey=key;genericListPage=1;}
+ const pages=Math.max(1,Math.ceil(rs.length/10));genericListPage=Math.min(genericListPage,pages);
+ main.append(cards(rs.slice((genericListPage-1)*10,genericListPage*10)));
+ if(pages>1)main.append(cnPager(genericListPage,pages,n=>{genericListPage=n;render();}));
 }
 const addDays=(key,n)=>new Date(Date.parse(key+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
 const sundayOf=key=>addDays(key,-new Date(key+"T00:00:00Z").getUTCDay());
@@ -1884,15 +1932,18 @@ function meetings(main){
  const board=el("div",{class:"pending-board"});
  main.append(el("section",{class:"panel section"},el("div",{class:"row between sectionhead"},
   el("h2",{},"미확정 회의"),el("span",{class:"pill"},pending.length+"건")),board));
+ let pendingPage=1;
  const loadBoard=async()=>{
+  const pages=Math.max(1,Math.ceil(pending.length/5));pendingPage=Math.min(pendingPage,pages);
+  const visible=pending.slice((pendingPage-1)*5,pendingPage*5);
   if(!pending.length){board.replaceChildren(el("p",{class:"empty"},"미확정 회의가 없어요."));return;}
   board.replaceChildren(el("p",{class:"meta"},"참석 응답을 불러오는 중이에요."));
   try{
-   const ids=pending.map(r=>r.id);
+   const ids=visible.map(r=>r.id);
    const [slots,rs]=await Promise.all([relatedRows("portal_meeting_slots","record_id",ids,"start_at"),relatedRows("portal_rsvps","record_id",ids,"record_id")]);
    const votes=await relatedRows("portal_slot_votes","slot_id",slots.map(s=>s.id),"slot_id");
    if(!board.isConnected)return;
-   board.replaceChildren(...pending.map(r=>{
+   board.replaceChildren(...visible.map(r=>{
     const candidates=[{id:null,start_at:r.start_at,end_at:r.end_at},...slots.filter(s=>s.record_id===r.id)];
     const options=candidates.map(s=>{
      const responses=s.id?votes.filter(v=>v.slot_id===s.id):rs.filter(v=>v.record_id===r.id);
@@ -1913,13 +1964,18 @@ function meetings(main){
     return el("article",{class:"meeting-card"},el("div",{class:"row between"},el("h3",{},r.title),el("span",{class:"pill"},"미확정")),
      el("p",{class:"meta"},scopeLabel(recordScope(r))+(r.location?" · "+r.location:"")),...options,actions);
    }));
+   if(pages>1)board.append(cnPager(pendingPage,pages,n=>{pendingPage=n;run(loadBoard);}));
   }catch(e){board.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>run(loadBoard),"btn small"));}
  };
  run(loadBoard);
  const planner=el("section",{class:"panel section"});
  main.append(planner);weeklyPlanner(planner);
  const cancelled=records.filter(r=>r.kind==="meeting"&&r.status==="cancelled"&&showMeeting(r));
- if(cancelled.length)main.append(el("details",{class:"panel section"},el("summary",{},"취소된 회의 · "+cancelled.length+"건"),cards(cancelled)));
+ if(cancelled.length){
+  const history=el("details",{class:"panel section"},el("summary",{},"취소된 회의 · "+cancelled.length+"건")),list=el("div",{class:"form"});let n=1;
+  const draw=()=>{list.replaceChildren(cards(cancelled.slice((n-1)*8,n*8)));const pages=Math.ceil(cancelled.length/8);if(pages>1)list.append(cnPager(n,pages,v=>{n=v;draw();}));};
+  draw();history.append(list);main.append(history);
+ }
 }
 function confirmMeeting(r,slot){
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"회의 확정");
