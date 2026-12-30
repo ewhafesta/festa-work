@@ -706,3 +706,6 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 }
 
 .campus-svg .building-name{display:none}.campus-svg.show-building-names .building-name,.campus-svg .campus-active .building-name{display:block}
+
+.campus-svg .campus-landmark:hover .building-dot,.campus-svg .campus-landmark.campus-active .building-dot{fill:#10442e;stroke:#ffe89b;stroke-width:2.5}
+.campus-svg .landmark-name{display:block}

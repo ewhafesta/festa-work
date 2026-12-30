@@ -941,16 +941,17 @@ function drawFestivalGrid(container,groups,renderItem){
 }
 let campusDataPromise=null,campusSvgPromise=null,campusSelected=null;
 function campusData(){
- if(!campusDataPromise)campusDataPromise=fetch("./campus-buildings.json?v=1").then(r=>{if(!r.ok)throw Error("건물 목록을 불러오지 못했어요.");return r.json();}).catch(e=>{campusDataPromise=null;throw e;});
+ if(!campusDataPromise)campusDataPromise=fetch("./campus-buildings.json?v=2").then(r=>{if(!r.ok)throw Error("건물 목록을 불러오지 못했어요.");return r.json();}).catch(e=>{campusDataPromise=null;throw e;});
  return campusDataPromise;
 }
 function campusSvg(){
- if(!campusSvgPromise)campusSvgPromise=fetch("./campus-map.svg?v=1").then(r=>{if(!r.ok)throw Error("지도를 불러오지 못했어요.");return r.text();}).catch(e=>{campusSvgPromise=null;throw e;});
+ if(!campusSvgPromise)campusSvgPromise=fetch("./campus-map.svg?v=2").then(r=>{if(!r.ok)throw Error("지도를 불러오지 못했어요.");return r.text();}).catch(e=>{campusSvgPromise=null;throw e;});
  return campusSvgPromise;
 }
 async function campusBuildingSelect(value){
  const data=await campusData();
- return select([["","건물 미지정"],...data.buildings.map(b=>[b.code,b.name])],value||"");
+ const old=data.archived?.find(b=>b.code===value);
+ return select([["","장소 미지정"],...data.buildings.map(b=>[b.code,b.name]),...(old?[[old.code,old.name+" · 지도 제외"]]:[])],value||"");
 }
 async function festivalCampusMap(container){
  container.append(el("p",{class:"meta"},"지도를 불러오는 중이에요."));
@@ -979,9 +980,9 @@ async function festivalCampusMap(container){
    detail.replaceChildren();
    if(!building){detail.append(el("p",{class:"meta"},"지도에서 건물을 선택하세요."));return;}
    const linked=rows.filter(p=>p.building_code===code);
-   detail.append(el("p",{class:"campus-eyebrow"},"건물 "+Number(code)),el("h2",{},building.name),el("h3",{},"진행 프로그램"));
+   detail.append(el("p",{class:"campus-eyebrow"},building.kind==="landmark"?"야외 장소":"건물 "+Number(code)),el("h2",{},building.name),el("h3",{},"진행 프로그램"));
    if(linked.length)for(const p of linked)detail.append(btn(p.title+" →",()=>festivalProgramDetails(p),"campus-program-button"));
-   else detail.append(el("p",{class:"meta"},"이 건물에 연결된 프로그램이 없어요."));
+   else detail.append(el("p",{class:"meta"},"이 장소에 연결된 프로그램이 없어요."));
    if(canManageReference()||canManageFestivalCodes()){
     detail.append(btn("+ 이 건물에 프로그램 등록",()=>run(()=>editFestivalInfo(null,"program",code)),"btn primary"));
     const available=rows.filter(p=>p.building_code!==code&&(canManageReference()||canQuickFestivalRow(p)));
@@ -1410,7 +1411,10 @@ async function festivalCodeDialog(){
 function festivalProgramDetails(row){
  const body=el("div",{class:"form"},el("h3",{},row.title),
   el("div",{class:"festival-meta-row"},festivalMeta("운영",festivalDate(row)),festivalMeta("위치",row.location),festivalMeta("담당",row.responsible_team_id?team(row.responsible_team_id):"")),
-  row.building_code?btn("전체맵에서 건물 보기",()=>{campusSelected=row.building_code;closeModal();festivalGo("map");},"btn"):null,
+  row.building_code?btn("전체맵에서 장소 보기",()=>run(async()=>{
+   const data=await campusData();if(!data.buildings.some(b=>b.code===row.building_code)){toast("현재 지도에서 제외된 장소예요.");return;}
+   campusSelected=row.building_code;closeModal();festivalGo("map");
+  }),"btn"):null,
   row.summary?richRender(row.summary):null,row.content?richRender(row.content):null,
   el("div",{class:"program-related"},el("h3",{},"현장 운영 자료"),
    row.manual_id?btn("매뉴얼 보기 →",()=>{closeModal();festivalGo("manual",row.manual_id);},"btn primary"):el("p",{class:"meta"},"연결된 매뉴얼이 없어요."),
