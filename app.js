@@ -50,6 +50,8 @@ function jobOptions(id){
 }
 const member = id => members.find(m=>m.id===id)?.name || "미지정";
 const isAdmin = () => me?.role==="admin";
+const canDeleteAll=()=>!!me?.can_delete_all;
+const canManageCalendar=()=>!!me?.can_manage_calendar;
 function el(tag, attrs={}, ...children){
  const n=document.createElement(tag);
  for(const [k,v] of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue; if(k==="class")n.className=v; else if(k==="text")n.textContent=v; else if(k.startsWith("on")&&typeof v==="function")n.addEventListener(k.slice(2),v); else if(k==="style")Object.assign(n.style,v); else if(k in n && !k.startsWith("aria"))n[k]=v; else n.setAttribute(k,v===true?"":v);}
@@ -152,7 +154,7 @@ function listPage(main,kind){
 }
 function calendar(main){
  const y=month.getFullYear(),m=month.getMonth();
- header(main,"캘린더","전체 일정과 회의, 위원회실 예약을 확인하세요.",[btn("+ 일정 등록",()=>editForm(null,"schedule"),"btn primary")]);
+ header(main,"캘린더","전체 일정과 회의, 위원회실 예약을 확인하세요.",canManageCalendar()?[btn("+ 일정 등록",()=>editForm(null,"schedule"),"btn primary")]:[]);
  const shift=n=>{month=new Date(y,m+n,1);render();};
  main.append(el("div",{class:"row between sectionhead"},el("h2",{},y+"년 "+(m+1)+"월"),el("div",{class:"actions"},btn("‹",()=>shift(-1)),btn("오늘",()=>{month=new Date();render();}),btn("›",()=>shift(1)))));
  const grid=el("div",{class:"calendar"},...["일","월","화","수","목","금","토"].map(d=>el("div",{class:"weekday"},d)));
@@ -160,11 +162,11 @@ function calendar(main){
  for(let i=0;i<cells;i++){
   let d=i-first+1;if(d<1||d>count){grid.append(el("div",{class:"day off"}));continue;}
   const key=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");
-  const day=el("div",{class:"day"},el("button",{type:"button",class:"daynum "+(key===today()?"today":""),title:"이 날짜에 일정 등록",onclick:()=>editForm(null,"schedule",key)},d));
+  const day=el("div",{class:"day"},el("button",{type:"button",class:"daynum "+(key===today()?"today":""),title:canManageCalendar()?"이 날짜에 일정 등록":key,onclick:()=>{if(canManageCalendar())editForm(null,"schedule",key);}},d));
   for(const r of records.filter(r=>r.status!=="cancelled"&&((r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key))).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""))){
    day.append(btn(r.title,()=>run(()=>details(r)),"event "+r.kind));
   }grid.append(day);
- }main.append(grid,el("p",{class:"meta",style:{marginTop:"10px"}},"날짜 숫자를 누르면 해당 날짜에 일정을 등록할 수 있어요."));
+ }main.append(grid,el("p",{class:"meta",style:{marginTop:"10px"}},canManageCalendar()?"날짜 숫자를 누르면 해당 날짜에 일정을 등록할 수 있어요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
 }
 function editForm(r=null,kind="task",day=""){
  const timed=["schedule","meeting","room"].includes(kind), workflow=["task","request"].includes(kind);
@@ -222,9 +224,9 @@ async function details(r){
   el("p",{class:"meta"},r.start_at?fmt(r.start_at)+" ~ "+fmt(r.end_at):r.due_on?"마감 "+r.due_on:""),
   el("p",{class:"meta"},r.location||"",r.assignee_id?" · 담당 "+member(r.assignee_id):""),
   ...[safeLink("관련 자료 열기",r.resource_url),safeLink("결과물 열기",r.result_url)].filter(Boolean));
- const canEdit=isAdmin()||r.team_id===me.team_id||(r.kind==="request"&&r.target_team_id===me.team_id);
+ const canEdit=r.kind==="schedule"?canManageCalendar():(isAdmin()||r.team_id===me.team_id||(r.kind==="request"&&r.target_team_id===me.team_id));
  if(canEdit)body.append(btn("항목 수정",()=>editForm(r,r.kind)));
- if(r.created_by===me.id)body.append(btn("내 글 삭제",()=>deleteRecord(r),"btn danger"));
+ if(r.created_by===me.id||canDeleteAll())body.append(btn(r.created_by===me.id?"내 글 삭제":"글 삭제",()=>deleteRecord(r),"btn danger"));
  if(r.kind==="meeting"){
   const vote=el("div",{class:"row"});
   const summary=el("p",{class:"meta"},"참석 응답을 불러오는 중이에요.");
@@ -250,7 +252,9 @@ function deleteRecord(r){
  dialog("게시글 삭제",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();confirm.disabled=true;err.textContent="";
   try{
-   const {data,error}=await db.from("portal_records").delete().eq("id",r.id).eq("created_by",me.id).select("id").maybeSingle();
+   let query=db.from("portal_records").delete().eq("id",r.id);
+   if(!canDeleteAll())query=query.eq("created_by",me.id);
+   const {data,error}=await query.select("id").maybeSingle();
    if(error)throw error;if(!data)throw Error("삭제 권한을 확인해 주세요.");
    closeModal();await loadData();render();toast("게시글을 삭제했어요.");
   }catch(e){err.textContent=errorText(e);}finally{confirm.disabled=false;}
@@ -336,11 +340,41 @@ function accountForm(m=null,initialTeam=""){
  const self=m?.id===me.id, protectedAccount=m?.role==="admin";
  const username=input("text",m?.username||"",{required:true,pattern:"[a-z0-9][a-z0-9_.\\-]{2,29}",disabled:!!m,placeholder:"예: booth01",autocomplete:"off"});
  const name=input("text",m?.name||"",{required:true,maxLength:60});
- const teamSel=select(teamOptions(),m?.team_id||initialTeam||teams.find(t=>t.unit_type==="team")?.id||me.team_id);
- const jobSel=select(jobOptions(teamSel.value),m?.job_title||jobOptions(teamSel.value).at(-1)?.[0]);
- teamSel.addEventListener("change",()=>{
-  const opts=jobOptions(teamSel.value);jobSel.replaceChildren(...opts.map(([v,l])=>el("option",{value:v},l)));jobSel.value=opts.at(-1)?.[0]||"";
- });
+ const initial=teams.find(t=>t.id===(m?.team_id||initialTeam));
+ const topId=initial?.parent_id||initial?.id||teams.find(t=>t.unit_type==="team")?.id||"chair";
+ const topSel=select(teams.filter(t=>t.unit_type!=="part").map(t=>[t.id,t.name]),topId);
+ const partSel=select([],""),partField=field("홍보디자인팀 파트",partSel);
+ const jobSel=select([],""),jobField=field("직책",jobSel);
+ const del=input("checkbox",""),cal=input("checkbox","");
+ const permNote=el("p",{class:"meta"});
+ const permissionBox=el("section",{class:"form"},el("h3",{},"권한 설정"),
+  el("label",{class:"checkfield"},del,"모든 글 삭제"),el("label",{class:"checkfield"},cal,"캘린더 관리"),permNote);
+ const effectiveTeam=()=>topSel.value==="promotion"?partSel.value:topSel.value;
+ const updatePermissions=(preserve=false)=>{
+  const j=jobSel.value,leader=["chair","vice","team_lead","part_lead"].includes(j),fixed=["chair","vice"].includes(j);
+  del.checked=preserve&&m?!!m.can_delete_all:leader;
+  cal.checked=preserve&&m?!!m.can_manage_calendar:leader;
+  del.disabled=cal.disabled=!leader||fixed;
+  permNote.textContent=fixed?"위원장·부위원장은 두 권한이 기본 부여돼요.":leader?"팀장급 권한을 개별 설정할 수 있어요.":"일반 위원은 본인 글만 삭제할 수 있어요.";
+ };
+ const updateJobs=(preserve=false)=>{
+  const id=effectiveTeam(),opts=jobOptions(id),unit=teams.find(t=>t.id===id);
+  jobSel.replaceChildren(...opts.map(([v,l])=>el("option",{value:v},l)));
+  jobSel.value=preserve&&m?.job_title?m.job_title:(opts.at(-1)?.[0]||"");
+  jobField.hidden=unit?.unit_type==="leadership";
+  updatePermissions(preserve);
+ };
+ const updateParts=(preserve=false)=>{
+  const parts=teams.filter(t=>t.parent_id===topSel.value);
+  partField.hidden=!parts.length;partSel.required=!!parts.length;
+  partSel.replaceChildren(...parts.map(t=>el("option",{value:t.id},t.name)));
+  if(preserve&&initial?.parent_id===topSel.value)partSel.value=initial.id;
+  updateJobs(preserve);
+ };
+ updateParts(true);
+ topSel.addEventListener("change",()=>updateParts(false));
+ partSel.addEventListener("change",()=>updateJobs(false));
+ jobSel.addEventListener("change",()=>updatePermissions(false));
  const pw=input("password","",{required:!m,minLength:8,maxLength:72,autocomplete:"new-password",placeholder:m?"변경할 때만 입력":"8자 이상"});
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},m?"변경 저장":"계정 발급");
  const form=el("form",{class:"form",onsubmit:async e=>{
@@ -348,12 +382,12 @@ function accountForm(m=null,initialTeam=""){
   try{
    if(pw.value&&new TextEncoder().encode(pw.value).length>72)throw Error("비밀번호는 최대 72바이트까지 사용할 수 있어요.");
    if(m){
-    await adminCall({action:"update",id:m.id,name:name.value.trim(),team_id:teamSel.value,job_title:jobSel.value});
+    await adminCall({action:"update",id:m.id,name:name.value.trim(),team_id:effectiveTeam(),job_title:jobSel.value,can_delete_all:del.checked,can_manage_calendar:cal.checked});
     if(pw.value){try{await adminCall({action:"password",id:m.id,password:pw.value});}catch(e){throw Error("위원 정보는 저장했지만 비밀번호 변경에 실패했어요. "+errorText(e));}}
-   }else await adminCall({action:"create",username:username.value.trim().toLowerCase(),name:name.value.trim(),team_id:teamSel.value,job_title:jobSel.value,password:pw.value});
+   }else await adminCall({action:"create",username:username.value.trim().toLowerCase(),name:name.value.trim(),team_id:effectiveTeam(),job_title:jobSel.value,can_delete_all:del.checked,can_manage_calendar:cal.checked,password:pw.value});
    pw.value="";closeModal();await session();toast(m?"계정을 변경했어요.":"위원 계정을 발급했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("개인 아이디 · 영문 소문자, 숫자, . _ -",username),field("이름",name),field("소속",teamSel),field("직책",jobSel),field(m?"새 비밀번호 · 변경할 때만 입력":"초기 비밀번호 · 8자 이상",pw),err,save);
+ }},field("개인 아이디 · 영문 소문자, 숫자, . _ -",username),field("이름",name),field("소속팀",topSel),partField,jobField,permissionBox,field(m?"새 비밀번호 · 변경할 때만 입력":"초기 비밀번호 · 8자 이상",pw),err,save);
  if(m&&!self&&!protectedAccount){
   const actions=el("div",{class:"row"});
   if(memberAvailable(m))actions.append(btn("활동정지",()=>moderate(m,"suspend"),"btn small"));
