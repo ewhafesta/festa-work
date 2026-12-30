@@ -40,7 +40,7 @@ Deno.serve(async(req:Request)=>{
   const jobFor=async(team:unknown,job:unknown):Promise<string|null>=>{
    if(typeof team!=="string")return null;
    const {data:t,error}=await db.from("portal_teams").select("id,unit_type").eq("id",team).maybeSingle();
-   if(error||!t||t.unit_type==="parent")return null;
+   if(error||!t)return null;
    const allowed=t.unit_type==="part"?["part_lead","part_member"]:t.unit_type==="leadership"?(team==="chair"?["chair"]:team==="vice"?["vice"]:[]):["team_lead","deputy_lead","team_member"];
    const fallback=t.unit_type==="part"?"part_member":t.unit_type==="leadership"?team:"team_member";
    const value=typeof job==="string"?job:fallback;

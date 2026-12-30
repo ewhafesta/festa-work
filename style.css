@@ -476,3 +476,10 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .att-person-status{display:grid;justify-items:end;gap:4px;flex-shrink:0}
 .shortcut-attendance{background:#eaf2fb}.shortcut-attendance .shortcut-art{display:flex;align-items:center;justify-content:center;height:62%;color:#6484a0;opacity:.65}.shortcut-attendance .shortcut-art .ui-icon{width:60%;height:60%;stroke-width:1.4}
 @media(max-width:640px){.attendance-grid{grid-template-columns:1fr}.internal-tabs{gap:4px}.internal-tab{font-size:.8rem;min-width:75px}.attendance-card .actions .btn{flex:1}.internal-notice-item{padding:15px 2px}.att-person-status .meta{font-size:.72rem}}
+
+/* Promotion's parent team holds direct members and the three part rosters. */
+.promotion-group{border-color:#c6dace}
+.promotion-group>.sectionhead p{margin-top:5px}
+.promotion-subgroup{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+.promotion-subgroup h3{font-size:1rem;margin:0;color:var(--dark)}
+.promotion-subgroup .sectionhead{margin-bottom:10px}
