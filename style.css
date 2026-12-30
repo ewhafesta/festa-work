@@ -520,3 +520,15 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .org-person{display:flex;align-items:center;gap:10px;padding:9px;border:1px solid var(--line);border-radius:12px;background:#f8fbf9}.org-person>span:last-child{display:grid;gap:2px}.org-person small{font-size:.76rem}
 .emergency-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.emergency-main{flex:1;min-width:160px}.emergency-main .eyebrow{margin-bottom:4px}.emergency-phone{font-size:1.15rem;font-weight:800;color:var(--dark);text-decoration:none;white-space:nowrap}.emergency-phone:hover{text-decoration:underline}
 @media(max-width:760px){.org-chart{grid-template-columns:1fr}.festival-tabs{margin-inline:-2px}.emergency-card{gap:9px}.emergency-main{flex-basis:calc(100% - 20px)}.emergency-phone{flex:1}.reference-form .field:has(textarea){grid-column:auto}}
+
+/* Named links and private post attachments */
+.asset-editor,.post-assets{min-width:0;gap:12px}
+.asset-editor{border:1px solid var(--line);border-radius:14px;padding:14px;background:#f4f9f5}
+.asset-link-row{display:grid;grid-template-columns:minmax(100px,1fr) minmax(130px,1.6fr) auto;align-items:end;gap:8px}
+.asset-files,.link-rows{display:grid;gap:8px;min-width:0}
+.asset-files .row,.post-assets{overflow-wrap:anywhere}
+.asset-preview{display:block;max-width:100%;max-height:55vh;object-fit:contain;border-radius:10px}
+.post-assets:empty{display:none}
+.post-assets .btn{justify-self:start;text-align:left}
+.meeting-tags{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px}
+@media(max-width:640px){.asset-link-row{grid-template-columns:minmax(0,1fr)}.asset-link-row .btn{justify-self:end}.asset-editor{padding:10px}}

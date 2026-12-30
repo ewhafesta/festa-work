@@ -38,7 +38,7 @@ const ownParent = () => teams.find(t=>t.id===me?.team_id)?.parent_id;
 const canViewScope = id => (id==="overview"?seesAllTeams():seesAllTeams()||id==="all"||(id==="leaders"&&canViewLeaders())||id===me?.team_id||id===ownParent());
 const meetingTagOptions = [...calendarScopes.filter(([id])=>!["all","leaders"].includes(id)),...promotionParts];
 const hasMyMeetingTag = r => (r.meeting_team_ids||[]).some(id=>id===me?.team_id||id===ownParent());
-const showMeeting = r => seesAllTeams()||hasMyMeetingTag(r);
+const showMeeting = r => seesAllTeams()||(r.calendar_scope==="leaders"?canViewLeaders():hasMyMeetingTag(r));
 const calendarStatus = status => calendarStatuses[status]||"확정";
 const timedKind = kind => ["schedule","meeting","room"].includes(kind);
 const calendarColor = id => ({all:"#174f40",leaders:"#55657d",design:"#b36580",media:"#7464ae",pr:"#a46c35",promotion:"#bc6480"}[id]||teams.find(t=>t.id===id)?.color||"#174f40");
@@ -158,6 +158,101 @@ async function run(fn){try{return await fn();}catch(e){toast(errorText(e));retur
 function closeModal(){if(modal.open)modal.close();modal.replaceChildren();}
 modal.addEventListener("close",()=>{if(!modal.open)modal.replaceChildren();});
 function dialog(title,body){closeModal();modal.append(el("div",{class:"dialoghead"},el("h2",{},title),el("button",{type:"button",class:"dialog-close","aria-label":"창 닫기",onclick:closeModal},"×")),body);modal.showModal();modal.scrollTop=0;}
+
+// Files are stored in a private bucket. Access follows the parent post.
+const assetBucket="efwork-post-files";
+const cleanText=v=>typeof v==="string"&&v.trim().toLowerCase()!=="null"?v.trim():"";
+async function getAssets(kind,id){
+ if(!id)return [];
+ const {data,error}=await db.from("portal_post_assets").select("*").eq("parent_kind",kind).eq("parent_id",id).order("created_at");
+ if(error)throw error;return data||[];
+}
+function assetEditor(kind,id,legacy=[]){
+ const root=el("section",{class:"form asset-editor"}), links=el("div",{class:"link-rows"}), files=el("div",{class:"asset-files"}), existingFiles=el("div",{class:"asset-files"});
+ const entries=[],queued=[],removed=new Set();let loaded=false;
+ const addLink=(title="",url="",original=null)=>{
+  const name=input("text",title,{maxLength:240,placeholder:"예: 회의 기획안"}),address=input("url",url,{maxLength:2000,placeholder:"https://"});
+  const entry={name,address,original,row:null};entries.push(entry);
+  entry.row=el("div",{class:"asset-link-row"},field("링크 제목",name),field("주소",address),btn("삭제",()=>{if(original)removed.add(original.id);entries.splice(entries.indexOf(entry),1);entry.row.remove();},"btn small"));
+  links.append(entry.row);
+ };
+ const picker=input("file","",{multiple:true});
+ const drawFiles=()=>files.replaceChildren(...queued.map(f=>el("div",{class:"row between"},el("span",{},f.name),btn("제거",()=>{queued.splice(queued.indexOf(f),1);drawFiles();},"btn small"))));
+ picker.addEventListener("change",()=>{
+  for(const f of picker.files){if(f.size<1||f.size>52428800){toast("파일은 각각 50MB까지 첨부할 수 있어요.");continue;}queued.push(f);}
+  picker.value="";drawFiles();
+ });
+ root.append(el("strong",{},"관련 자료 · 파일 첨부"),links,btn("+ 제목 있는 링크 추가",()=>addLink(),"btn small"),field("사진·영상·문서 첨부 · 파일당 50MB",picker),existingFiles,files);
+ const load=async()=>{
+  if(loaded)return;const assets=id?await getAssets(kind,id):[];
+  const named=assets.filter(a=>a.asset_type==="link");
+  named.forEach(a=>addLink(a.title,a.address,a));
+  for(const url of legacy.filter(Boolean))if(!named.some(a=>a.address===url))addLink("관련 자료",url);
+  if(!entries.length)addLink();
+  for(const a of assets.filter(a=>a.asset_type==="file")){
+   const row=el("div",{class:"row between"},el("span",{},a.title),btn("첨부 제거",()=>{removed.add(a.id);row.remove();},"btn small"));existingFiles.append(row);
+  }
+  loaded=true;
+ };
+ // Load before saving, so editing a post retains its existing attachments.
+ const ready=load().catch(e=>{root.append(el("p",{class:"error"},errorText(e)));throw e;});
+ ready.catch(()=>{});
+ async function save(parentId){
+  await ready;
+  const desired=entries.filter(e=>e.name.value.trim()||e.address.value.trim());
+  for(const e of desired)if(!e.name.value.trim()||!/^https?:\/\/[^\s]+$/i.test(e.address.value.trim()))throw Error("링크 제목과 올바른 주소를 입력해 주세요.");
+  for(const aid of removed){
+   const old=(await getAssets(kind,parentId)).find(a=>a.id===aid);
+   if(old?.asset_type==="file"){const {error}=await db.storage.from(assetBucket).remove([old.address]);if(error)throw error;}
+   const {error}=await db.from("portal_post_assets").delete().eq("id",aid);if(error)throw error;
+   removed.delete(aid);
+  }
+  for(const e of desired){
+   const title=e.name.value.trim(),address=e.address.value.trim();
+   if(e.original&&e.original.title===title&&e.original.address===address)continue;
+   if(e.original){const {error}=await db.from("portal_post_assets").delete().eq("id",e.original.id);if(error)throw error;e.original=null;}
+   const {data,error}=await db.from("portal_post_assets").insert({parent_kind:kind,parent_id:parentId,asset_type:"link",title,address}).select().single();
+   if(error)throw error;e.original=data;
+  }
+  for(const f of [...queued]){
+   const address=kind+"/"+parentId+"/"+crypto.randomUUID();
+   const {error:uploadError}=await db.storage.from(assetBucket).upload(address,f,{contentType:f.type||"application/octet-stream"});
+   if(uploadError)throw uploadError;
+   const {error}=await db.from("portal_post_assets").insert({parent_kind:kind,parent_id:parentId,asset_type:"file",title:f.name.slice(0,240),address,mime:f.type||"application/octet-stream",size_bytes:f.size});
+   if(error){await db.storage.from(assetBucket).remove([address]);throw error;}
+   queued.splice(queued.indexOf(f),1);
+  }
+  drawFiles();
+ }
+ return {node:root,save,ready,urls:()=>entries.map(e=>e.address.value.trim()).filter(Boolean)};
+}
+function assetPanel(kind,id,canEdit=false,legacy=[]){
+ const root=el("section",{class:"form post-assets"});
+ const load=async()=>{
+  const assets=await getAssets(kind,id);if(!root.isConnected)return;
+  const named=assets.filter(a=>a.asset_type==="link");
+  root.replaceChildren();
+  if(assets.length||legacy.length)root.append(el("strong",{},"관련 자료·첨부"));
+  for(const a of assets){
+   if(a.asset_type==="link"){const link=safeLink(a.title+" ↗",a.address);if(link)root.append(link);continue;}
+   const open=btn("📎 "+a.title,()=>run(async()=>{
+    const {data,error}=await db.storage.from(assetBucket).createSignedUrl(a.address,120);
+    if(error)throw error;
+    const preview=el("div",{class:"form"},el("strong",{},a.title));
+    if(a.mime?.startsWith("image/"))preview.append(el("img",{src:data.signedUrl,alt:a.title,class:"asset-preview"}));
+    else if(a.mime?.startsWith("video/"))preview.append(el("video",{src:data.signedUrl,controls:true,class:"asset-preview"}));
+    preview.append(safeLink("파일 열기·다운로드 ↗",data.signedUrl));dialog("첨부 파일",preview);
+   }),"btn small");root.append(open);
+  }
+  for(const url of legacy.filter(x=>!named.some(a=>a.address===x))){const link=safeLink("관련 자료 ↗",url);if(link)root.append(link);}
+  if(canEdit)root.append(btn("자료·첨부 관리",()=>run(async()=>{
+   const editor=assetEditor(kind,id,legacy);await editor.ready;
+   const err=el("p",{class:"error"}),save=el("button",{type:"submit",class:"btn primary"},"저장");
+   dialog("관련 자료·첨부 관리",el("form",{class:"form",onsubmit:async e=>{e.preventDefault();save.disabled=true;try{await editor.save(id);closeModal();render();toast("자료를 저장했어요.");}catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}}},editor.node,err,save));
+  }),"btn small"));
+ };
+ run(load);return root;
+}
 async function all(table,order){
  let rows=[];
  for(let start=0;;start+=1000){let q=db.from(table).select("*").range(start,start+999);if(order)q=q.order(order,{ascending:true});let {data,error}=await q;if(error)throw error;rows.push(...data);if(data.length<1000)break;}
@@ -364,9 +459,9 @@ function drawGeneralRequests(other){
  const pages=Math.max(1,Math.ceil(rs.length/8));cnGeneralPage=Math.min(Math.max(1,cnGeneralPage),pages);
  const teamFilter=select([["","모든 팀"],...available],filterTeam,{onchange:e=>{filterTeam=e.target.value;cnGeneralPage=1;drawGeneralRequests(other);}});
  const statusFilter=select([["","모든 상태"],...Object.entries(statuses)],filterStatus,{onchange:e=>{filterStatus=e.target.value;cnGeneralPage=1;drawGeneralRequests(other);}});
- other.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"일반 협업 요청"),el("span",{class:"meta"},rs.length+"건")),
+ other.replaceChildren(...[el("div",{class:"row between sectionhead"},el("h2",{},"일반 협업 요청"),el("span",{class:"meta"},rs.length+"건")),
   el("div",{class:"filters"},teamFilter,statusFilter),cards(rs.slice((cnGeneralPage-1)*8,cnGeneralPage*8)),
-  pages>1?cnPager(cnGeneralPage,pages,n=>{cnGeneralPage=n;drawGeneralRequests(other);}):null);
+  pages>1?cnPager(cnGeneralPage,pages,n=>{cnGeneralPage=n;drawGeneralRequests(other);}):null].filter(Boolean));
 }
 function cnPager(current,total,change){return el("div",{class:"cn-pagination"},el("button",{type:"button",class:"btn small",disabled:current===1,onclick:()=>change(current-1)},"‹ 이전"),el("span",{class:"meta"},current+" / "+total),el("button",{type:"button",class:"btn small",disabled:current===total,onclick:()=>change(current+1)},"다음 ›"));}
 function drawCardnews(pro){
@@ -380,11 +475,11 @@ function drawCardnews(pro){
   select([["all","전체 프로젝트"],["requested","우리 팀 요청"],["received","우리 팀 제작"],["assigned","내 담당"]],cnAudience,{onchange:e=>{cnAudience=e.target.value;cnPage=1;drawCardnews(pro);}}),
   el("form",{class:"cn-search",onsubmit:e=>{e.preventDefault();cnQuery=e.currentTarget.querySelector("input").value;cnPage=1;drawCardnews(pro);}},input("search",cnQuery,{placeholder:"제목·팀·요청자 검색","aria-label":"카드뉴스 검색"}),el("button",{type:"submit",class:"btn small"},"검색"),cnQuery?btn("초기화",()=>{cnQuery="";cnPage=1;drawCardnews(pro);},"btn small"):null));
  const overview=el("div",{class:"cn-stage-filters","aria-label":"제작 단계별 보기"},...stages.map(([id,label])=>el("button",{type:"button",class:"cn-stage-filter "+(cnStage===id?"selected":"")+(id==="closed"?" closed":""),"aria-pressed":String(cnStage===id),onclick:()=>{cnStage=id;cnPage=1;drawCardnews(pro);}},el("span",{},label),el("strong",{},pool.filter(p=>stageMatch(p,id)).length))));
- pro.replaceChildren(el("div",{class:"cn-heading"},el("div",{},el("h2",{},"카드뉴스 작업공간"),el("p",{class:"meta"},"기획안부터 시안 검토, 수정, 최종 승인, 게시까지 한 프로젝트에서 관리해요.")),btn("+ 카드뉴스 기획안 전달",()=>cnBriefForm(),"btn primary")),
+ pro.replaceChildren(...[el("div",{class:"cn-heading"},el("div",{},el("h2",{},"카드뉴스 작업공간"),el("p",{class:"meta"},"기획안부터 시안 검토, 수정, 최종 승인, 게시까지 한 프로젝트에서 관리해요.")),btn("+ 카드뉴스 기획안 전달",()=>cnBriefForm(),"btn primary")),
   el("div",{class:"cn-guide"},el("strong",{},"제작 진행 순서"),cnProgress({stage:"brief",upload_status:"undecided"}),el("p",{class:"meta"},"시안을 전달하면 요청 팀이 피드백을 남기고, 수정본을 다시 전달할 수 있어요. 최종 승인 후 업로드 상태를 등록하세요.")),
   controls,overview,el("div",{class:"row between cn-list-heading"},el("strong",{},"제작 프로젝트"),el("span",{class:"meta"},filtered.length+"건")),
   el("div",{class:"cn-project-grid"},...(filtered.length?filtered.slice((cnPage-1)*6,cnPage*6).map(cnProjectCard):[el("p",{class:"empty cn-empty"},cnProjects.length?"해당 조건의 카드뉴스가 없어요.":"아직 카드뉴스 요청이 없어요. 기획안을 전달해 제작을 시작하세요.")])),
-  pages>1?cnPager(cnPage,pages,n=>{cnPage=n;drawCardnews(pro);}):null);
+  pages>1?cnPager(cnPage,pages,n=>{cnPage=n;drawCardnews(pro);}):null].filter(Boolean));
 }
 function cnLinkEditor(label,values=[],hint=""){
  const rows=el("div",{class:"cn-link-rows"}),items=[];
@@ -401,6 +496,7 @@ function cnLinkEditor(label,values=[],hint=""){
 function cnField(label,node,hint=""){return el("div",{class:"cn-field"},field(label,node),hint?el("p",{class:"meta"},hint):null);}
 function cnSection(title,...nodes){return el("section",{class:"cn-form-section"},el("h3",{},title),...nodes);}
 function cnBriefForm(existing=null){
+ const attachments=assetEditor("record",existing?.id);let savedId=existing?.id||null;
  const b=existing?.brief||{};
  const title=input("text",existing?.title||"",{required:true,maxLength:180,placeholder:"예: 대동제 부스 모집 안내 카드뉴스"});
  const productionOptions=[["pr","홍보기획파트"],["design","디자인·MD파트"],["media","미디어파트"],["promotion","홍보·디자인팀 전체"]].filter(([id])=>teams.some(t=>t.id===id));
@@ -427,17 +523,18 @@ function cnBriefForm(existing=null){
   try{
    if(!title.value.trim()||!objective.value.trim()||!copy.value.trim())throw Error("제목, 제작 목적, 카드별 구성·본문은 필수예요.");
    if(uploadState.value==="scheduled"&&!uploadDate.value)throw Error("업로드 예정 날짜와 시간을 선택해 주세요.");
-   const {error}=await db.rpc("portal_cardnews_save",{p_id:existing?.id||null,p_title:title.value.trim(),p_target:target.value,p_priority:priority.value,p_due:due.value||null,
+   await attachments.ready;
+   const {data,error}=await db.rpc("portal_cardnews_save",{p_id:savedId,p_title:title.value.trim(),p_target:target.value,p_priority:priority.value,p_due:due.value||null,
     p_brief:{objective:objective.value.trim(),audience:audience.value.trim(),format:format.value,pages:pages.value.trim(),copy:copy.value.trim(),guidelines:guidelines.value.trim()},
     p_links:resources.values(),p_upload_status:uploadState.value,p_upload_at:dateWrap.hidden||!uploadDate.value?null:iso(uploadDate.value),p_channel:uploadChannel.value.trim()});
-   if(error)throw error;
+   if(error)throw error;savedId=data;await attachments.save(savedId);
    closeModal();await loadData();page="request";cnStage="all";cnAudience="requested";cnPage=1;render();toast(existing?"기획안을 수정했어요.":"제작 팀에 기획안을 전달했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},cnSection("기본 정보",cnField("카드뉴스 제목 *",title),cnField("제작 대상 팀 *",target,"기본 요청 대상은 홍보기획파트예요. 제작 담당은 이후 배정해요."),
   el("div",{class:"formrow"},cnField("우선순위",priority),cnField("희망 시안 마감일",due,"첫 시안을 받고 싶은 날짜예요."))),
   cnSection("기획안",cnField("제작 목적·핵심 메시지 *",objective),cnField("대상",audience),
    el("div",{class:"formrow"},cnField("규격",format),cnField("페이지 수",pages)),cnField("카드별 구성·본문 *",copy,"최대한 실제 게시할 문구를 작성하면 수정 과정이 줄어들어요."),cnField("필수 반영사항",guidelines),resources.node),
-  cnSection("업로드 계획",cnField("업로드 여부",uploadState),dateWrap,cnField("게시 채널",uploadChannel)),
+  cnSection("업로드 계획",cnField("업로드 여부",uploadState),dateWrap,cnField("게시 채널",uploadChannel)),attachments.node,
   err,save,btn("닫기",closeModal));
  dialog(existing?"카드뉴스 기획안 수정":"새 카드뉴스 기획안 전달",form);
 }
@@ -482,6 +579,7 @@ async function cnDetails(id){
   el("p",{class:"meta"},(h.actor_name||member(h.actor_id))+" · "+fmt(h.created_at)),h.note?el("p",{class:"detailtext"},h.note):null,
   h.action==="draft"?cnLinks(h.links,"이 버전 시안"):h.links?.length?cnLinks(h.links,"첨부 링크"):null)));
  body.append(el("section",{class:"cn-detail-section"},el("div",{class:"row between"},el("h3",{},"제작·피드백 이력"),p.stage!=="cancelled"?btn("+ 의견 남기기",()=>cnActionDialog(p,"comment"),"btn small"):null),history.children.length?history:el("p",{class:"meta"},"아직 진행 이력이 없어요.")));
+ body.append(assetPanel("record",p.id,!!(perm.requester||perm.received)));
  dialog("카드뉴스 제작 상세",body);
 }
 function cnActionDialog(p,action){
@@ -550,11 +648,12 @@ function drawNotices(panel){
  panel.replaceChildren(internalTabs([["all","모든 공지"],["all-scope","전체 공지"],["team",seesAllTeams()?"팀별 공지":"우리 팀 공지"]],noticeTab,k=>{noticeTab=k;noticePageNo=1;drawNotices(panel);}),
  el("div",{class:"row between sectionhead"},el("h2",{},noticeTab==="all-scope"?"전체 공지":noticeTab==="team"?"팀별 공지":"공지 목록"),el("span",{class:"meta"},rows.length+"건")));
  if(pinned.length)panel.append(el("div",{class:"pinned-notice-list"},...pinned.map(noticeListItem)));
- panel.append(el("div",{class:"internal-list"},...(regular.length?regular.slice((noticePageNo-1)*10,noticePageNo*10).map(noticeListItem):!pinned.length?[el("p",{class:"empty"},"등록된 공지가 없어요.")]:[])),pages>1?cnPager(noticePageNo,pages,p=>{noticePageNo=p;drawNotices(panel);}):null);
+ panel.append(el("div",{class:"internal-list"},...(regular.length?regular.slice((noticePageNo-1)*10,noticePageNo*10).map(noticeListItem):!pinned.length?[el("p",{class:"empty"},"등록된 공지가 없어요.")]:[])));
+ if(pages>1)panel.append(cnPager(noticePageNo,pages,p=>{noticePageNo=p;drawNotices(panel);}));
 }
 function noticeDetails(n){
  const body=el("div",{class:"form"},el("div",{class:"row between"},el("span",{class:"pill doing"},noticeScopeLabel(n)),el("span",{class:"meta"},fmt(n.created_at))),n.pin_style&&n.pin_style!=="none"?el("div",{class:"notice-pin-label pin-"+n.pin_style},"📌 상단 고정 공지"):null,el("h3",{class:"internal-notice-title"},n.title),el("span",{class:"meta"},"작성자 · "+(n.author_name||member(n.author_id))),
-  el("div",{class:"internal-notice-body detailtext"},n.body),n.links?.length?el("section",{class:"form"},el("strong",{},"관련 자료"),cnLinks(n.links,"자료 링크")):null);
+  el("div",{class:"internal-notice-body detailtext"},n.body),assetPanel("notice",n.id,false,n.links||[]));
  if(n.can_edit)body.append(el("div",{class:"actions"},btn("공지 수정",()=>noticeForm(n)),btn("공지 삭제",()=>noticeDelete(n),"btn danger")));
  dialog("공지사항 상세",body);
 }
@@ -565,13 +664,15 @@ function noticeForm(n=null){
  if(!noticeWriter())return;
  const scope=seesAllTeams()?"all":"team",title=input("text",n?.title||"",{required:true,maxLength:180,placeholder:"공지 제목"}),
  body=el("textarea",{value:n?.body||"",required:true,maxLength:15000,rows:9,placeholder:"안내할 내용, 일정, 준비사항 등을 작성해 주세요."}),
- links=el("textarea",{value:(n?.links||[]).join("\n"),rows:3,placeholder:"https://…\nhttps://…"}),pinStyle=select([["none","고정 안 함"],["yellow","📌 노란색 상단 고정"],["red","📌 빨간색 상단 고정"]],n?.pin_style||"none"),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},n?"수정 저장":"공지 등록");
+ assets=assetEditor("notice",n?.id,n?.links||[]),pinStyle=select([["none","고정 안 함"],["yellow","📌 노란색 상단 고정"],["red","📌 빨간색 상단 고정"]],n?.pin_style||"none"),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},n?"수정 저장":"공지 등록");
+ let savedId=n?.id||null;
  dialog(n?"공지 수정":"새 공지 작성",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;err.textContent="";
-  try{const urls=links.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(urls.length>8||urls.some(x=>!/^https?:\/\/[^\s]+$/i.test(x)))throw Error("https:// 또는 http:// 링크를 한 줄에 하나씩 최대 8개 입력해 주세요.");
-   await internalRpc("portal_notice_save_pinned",{p_id:n?.id||null,p_scope:n?.scope||scope,p_title:title.value.trim(),p_body:body.value.trim(),p_links:urls,p_pin_style:pinStyle.value});closeModal();noticeTab="all";noticePageNo=1;render();toast("공지를 저장했어요.");
+  try{await assets.ready;const urls=assets.urls();if(urls.length>8||urls.some(x=>!/^https?:\/\/[^\s]+$/i.test(x)))throw Error("올바른 링크를 최대 8개 입력해 주세요.");
+   savedId=await internalRpc("portal_notice_save_pinned",{p_id:savedId,p_scope:n?.scope||scope,p_title:title.value.trim(),p_body:body.value.trim(),p_links:urls,p_pin_style:pinStyle.value});
+   await assets.save(savedId);closeModal();noticeTab="all";noticePageNo=1;render();toast("공지를 저장했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},el("div",{class:"internal-visibility"},el("strong",{},scope==="all"?"전체 위원 공개":team(me.team_id)+" 전용"),el("p",{class:"meta"},scope==="all"?"모든 활성 위원이 볼 수 있어요.":"소속 팀 위원 및 위원장·부위원장만 열람할 수 있어요.")),field("제목",title),field("내용",body),field("상단 고정 · 강조 배경색",pinStyle),field("관련 링크 · 선택 (한 줄에 하나)",links),err,save,btn("취소",closeModal)));
+ }},el("div",{class:"internal-visibility"},el("strong",{},scope==="all"?"전체 위원 공개":team(me.team_id)+" 전용"),el("p",{class:"meta"},scope==="all"?"모든 활성 위원이 볼 수 있어요.":"소속 팀 위원 및 위원장·부위원장만 열람할 수 있어요.")),field("제목",title),field("내용",body),field("상단 고정 · 강조 배경색",pinStyle),assets.node,err,save,btn("취소",closeModal)));
 }
 const attendanceStateLabels={present:"출석",late:"지각",excused:"사유 결석",absent:"미출석",waiting:"미인증"};
 const attendanceStateClass={present:"done",late:"review",excused:"doing",absent:"cancelled",waiting:"todo"};
@@ -597,8 +698,8 @@ function attendanceCard(n){
 function drawAttendance(panel){
  const visible=attRows.filter(n=>n.scope===(attTab==="full"?"all":"team"));
  const openRows=visible.filter(attendanceOpen),closedRows=visible.filter(n=>!attendanceOpen(n)),pages=Math.max(1,Math.ceil(closedRows.length/8));attPageNo=Math.min(attPageNo,pages);
- panel.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"진행 중인 "+(attTab==="full"?"전체회의":"팀회의")+" 출석"),el("span",{class:"meta"},openRows.length+"건")),el("div",{class:"attendance-grid"},...(openRows.length?openRows.map(attendanceCard):[el("div",{class:"empty"},"현재 열린 출석이 없어요. 회의 진행자가 출석을 시작한 뒤 새로고침해 주세요.")])),
- el("div",{class:"row between sectionhead att-history-heading"},el("h2",{},"이전 출석 기록"),el("span",{class:"meta"},closedRows.length+"건")),el("div",{class:"attendance-grid"},...(closedRows.length?closedRows.slice((attPageNo-1)*8,attPageNo*8).map(attendanceCard):[el("div",{class:"empty"},"아직 종료된 출석 기록이 없어요.")])),pages>1?cnPager(attPageNo,pages,p=>{attPageNo=p;drawAttendance(panel);}):null);
+ panel.replaceChildren(...[el("div",{class:"row between sectionhead"},el("h2",{},"진행 중인 "+(attTab==="full"?"전체회의":"팀회의")+" 출석"),el("span",{class:"meta"},openRows.length+"건")),el("div",{class:"attendance-grid"},...(openRows.length?openRows.map(attendanceCard):[el("div",{class:"empty"},"현재 열린 출석이 없어요. 회의 진행자가 출석을 시작한 뒤 새로고침해 주세요.")])),
+ el("div",{class:"row between sectionhead att-history-heading"},el("h2",{},"이전 출석 기록"),el("span",{class:"meta"},closedRows.length+"건")),el("div",{class:"attendance-grid"},...(closedRows.length?closedRows.slice((attPageNo-1)*8,attPageNo*8).map(attendanceCard):[el("div",{class:"empty"},"아직 종료된 출석 기록이 없어요.")])),pages>1?cnPager(attPageNo,pages,p=>{attPageNo=p;drawAttendance(panel);}):null].filter(Boolean));
 }
 function attendanceStartForm(){
  if(!attendanceCanStart())return;
@@ -694,17 +795,26 @@ async function festivalInfoPage(main){
   if(!data?.length){list.append(el("div",{class:"empty"},canManageReference()?"아직 등록된 정보가 없어요. 위의 ‘정보 등록’에서 내용을 추가해 주세요.":"아직 등록된 정보가 없어요."));return;}
   for(const row of data){
    const date=row.starts_at?fmt(row.starts_at)+(row.ends_at?" ~ "+fmt(row.ends_at):""):"";
-   list.append(el("article",{class:"panel festival-info-card"},el("div",{class:"row between"},el("div",{},row.responsible_team_id?el("span",{class:"pill"},team(row.responsible_team_id)):null,date?el("span",{class:"meta"},date):null),canManageReference()?el("div",{class:"actions"},btn("수정",()=>editFestivalInfo(row,festivalCategory),"btn small"),btn("삭제",()=>removeFestivalInfo(row),"btn small danger")):null),el("h2",{},row.title),row.content?el("p",{class:"detailtext festival-info-body"},row.content):null,row.url?el("a",{class:"festival-resource-link",href:row.url,target:"_blank",rel:"noopener noreferrer"},festivalCategory==="map"?"지도 열기":festivalCategory==="manual"?"매뉴얼 열기":"관련 자료 열기"," ↗"):null));
+   list.append(el("article",{class:"panel festival-info-card"},el("div",{class:"row between"},el("div",{},row.responsible_team_id?el("span",{class:"pill"},team(row.responsible_team_id)):null,date?el("span",{class:"meta"},date):null),canManageReference()?el("div",{class:"actions"},btn("수정",()=>editFestivalInfo(row,festivalCategory),"btn small"),btn("삭제",()=>removeFestivalInfo(row),"btn small danger")):null),el("h2",{},row.title),row.content?el("p",{class:"detailtext festival-info-body"},row.content):null,assetPanel("festival",row.id,canManageReference(),cleanText(row.url)?[row.url]:[])));
   }
  }catch(e){list.append(el("div",{class:"empty"},"축제 정보 저장소를 준비 중이에요. 관리자에게 문의해 주세요."));}
 }
 function editFestivalInfo(row,category){
+ const assets=assetEditor("festival",row?.id,cleanText(row?.url)?[row.url]:[]);let savedId=row?.id||null;
  const title=input("text",row?.title||"",{required:true,maxLength:160,placeholder:"제목"});
  const content=el("textarea",{rows:5,maxLength:12000,placeholder:category==="timetable"?"시간, 장소, 진행 내용을 입력하세요.":"내용을 입력하세요."},row?.content||"");
  const teamSelect=select([["","담당팀 없음"],...teams.map(t=>[t.id,team(t.id)])],row?.responsible_team_id||"");
  const start=input("datetime-local",row?.starts_at?localInput(row.starts_at):"");const end=input("datetime-local",row?.ends_at?localInput(row.ends_at):"");
- const url=input("url",row?.url||"",{placeholder:"https://…"});const order=input("number",row?.sort_order??0,{min:0,step:1});
- const f=el("form",{class:"form reference-form",onsubmit:async e=>{e.preventDefault();const save=f.querySelector('[type="submit"]');save.disabled=true;try{const payload={category,title:title.value.trim(),content:content.value.trim(),responsible_team_id:teamSelect.value||null,starts_at:start.value?iso(start.value):null,ends_at:end.value?iso(end.value):null,url:url.value.trim()||null,sort_order:Number(order.value)||0,updated_by:me.id,updated_at:new Date().toISOString()};const result=row?await db.from("portal_festival_info").update(payload).eq("id",row.id):await db.from("portal_festival_info").insert(payload);if(result.error)throw result.error;closeModal();render();toast("축제 정보를 저장했어요.");}catch(err){toast(errorText(err));save.disabled=false;}}},field("제목",title),field("내용",content),field("담당 팀",teamSelect),field(category==="timetable"?"시작 시간":"일정 시작",start),field("종료 시간",end),field(category==="map"?"지도 링크":category==="manual"?"매뉴얼 링크":"관련 자료 링크",url),field("표시 순서",order),el("button",{type:"submit",class:"btn primary"},row?"수정 저장":"등록"));
+ const order=input("number",row?.sort_order??0,{min:0,step:1});
+ const f=el("form",{class:"form reference-form",onsubmit:async e=>{
+  e.preventDefault();const save=f.querySelector('[type="submit"]');save.disabled=true;
+  try{
+   await assets.ready;
+   const payload={category,title:title.value.trim(),content:content.value.trim(),responsible_team_id:teamSelect.value||null,starts_at:start.value?iso(start.value):null,ends_at:end.value?iso(end.value):null,url:assets.urls()[0]||null,sort_order:Number(order.value)||0,updated_by:me.id,updated_at:new Date().toISOString()};
+   const result=savedId?await db.from("portal_festival_info").update(payload).eq("id",savedId).select("id").single():await db.from("portal_festival_info").insert(payload).select("id").single();
+   if(result.error)throw result.error;savedId=result.data.id;await assets.save(savedId);closeModal();render();toast("축제 정보를 저장했어요.");
+  }catch(err){toast(errorText(err));}finally{save.disabled=false;}
+ }},field("제목",title),field("내용",content),field("담당 팀",teamSelect),field(category==="timetable"?"시작 시간":"일정 시작",start),field("종료 시간",end),assets.node,field("표시 순서",order),el("button",{type:"submit",class:"btn primary"},row?"수정 저장":"등록"));
  dialog(row?"축제 정보 수정":festivalCategoryName(category)+" 등록",f);
 }
 async function removeFestivalInfo(row){if(!window.confirm("이 축제 정보를 삭제할까요?"))return;await run(async()=>{const {error}=await db.from("portal_festival_info").delete().eq("id",row.id);if(error)throw error;render();toast("축제 정보를 삭제했어요.");});}
@@ -743,7 +853,7 @@ const sundayOf=key=>addDays(key,-new Date(key+"T00:00:00Z").getUTCDay());
 const dayStart=key=>Date.parse(key+"T00:00:00+09:00");
 const dayLabel=key=>new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"numeric",day:"numeric",weekday:"short"}).format(new Date(dayStart(key)+43200000));
 const timeLabel=d=>new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(d));
-const canOrganizeMeeting=r=>isAdmin()||r.team_id===me.team_id;
+const canOrganizeMeeting=r=>seesAllTeams()||r.created_by===me.id||(r.calendar_scope!=="leaders"&&requestTeamMember(me.team_id,r.team_id));
 
 async function relatedRows(table,column,ids,order){
  const rows=[];
@@ -930,11 +1040,11 @@ function drawRoomBoard(board,data){
  const pages=Math.max(1,Math.ceil(list.length/5));roomBoardPage=Math.max(1,Math.min(roomBoardPage,pages));
  const tabbar=el("div",{class:"room-tabs","aria-label":"예약 신청 게시판 필터"},...tabs.map(([key,label,rows])=>
   el("button",{type:"button",class:"room-tab "+(key===roomBoardTab?"selected":""),"aria-pressed":String(key===roomBoardTab),onclick:()=>{roomBoardTab=key;roomBoardPage=1;drawRoomBoard(board,data);}},label,el("span",{},rows.length))));
- board.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"예약 신청 게시판"),el("span",{class:"room-state pending"},(data.pending||[]).length+"건 대기")),
+ board.replaceChildren(...[el("div",{class:"row between sectionhead"},el("h2",{},"예약 신청 게시판"),el("span",{class:"room-state pending"},(data.pending||[]).length+"건 대기")),
   el("p",{class:"meta room-board-note"},(roomManager()?"승인하면 예약이 확정되고, 거절할 때는 사유를 작성해 주세요.":"승인 대기 중에는 시간이 확정되지 않아요. 처리 결과는 알림에서 확인해 주세요.")+(roomBoardTab!=="pending"&&list.length===100?" · 최근 100건 표시":"")),
   tabbar,
   el("div",{class:"room-requests"},...(list.length?list.slice((roomBoardPage-1)*5,roomBoardPage*5).map(roomBoardCard):[el("p",{class:"empty"},"표시할 신청이 없어요.")])),
-  pages>1?el("div",{class:"room-pagination"},el("button",{type:"button",class:"btn small",disabled:roomBoardPage===1,onclick:()=>{roomBoardPage--;drawRoomBoard(board,data);}},"‹ 이전"),el("span",{class:"meta"},roomBoardPage+" / "+pages),el("button",{type:"button",class:"btn small",disabled:roomBoardPage===pages,onclick:()=>{roomBoardPage++;drawRoomBoard(board,data);}},"다음 ›")):null);
+  pages>1?el("div",{class:"room-pagination"},el("button",{type:"button",class:"btn small",disabled:roomBoardPage===1,onclick:()=>{roomBoardPage--;drawRoomBoard(board,data);}},"‹ 이전"),el("span",{class:"meta"},roomBoardPage+" / "+pages),el("button",{type:"button",class:"btn small",disabled:roomBoardPage===pages,onclick:()=>{roomBoardPage++;drawRoomBoard(board,data);}},"다음 ›")):null].filter(Boolean));
 }
 function drawRoomSchedule(schedule,data){
  const week=sundayOf(roomDay),days=Array.from({length:7},(_,i)=>addDays(week,i));
@@ -966,14 +1076,15 @@ function drawRoomSchedule(schedule,data){
   return el("div",{class:"room-slot free"+(available?"":" elapsed")},times,el("div",{class:"room-slot-info"},el("strong",{},available?"예약 가능":"예약 없음 · 지난 시간"),
    el("small",{},available?"아직 확정된 예약이 없어요.":"")),available?btn(roomManager()?"등록":"신청",()=>roomChooseSlot(s),"btn small primary"):null);
  }));
- schedule.replaceChildren(el("div",{class:"row between sectionhead"},el("h2",{},"시간별 사용 현황"),btn("오늘",()=>setDay(today()),"btn small")),
+ schedule.replaceChildren(...[el("div",{class:"row between sectionhead"},el("h2",{},"시간별 사용 현황"),btn("오늘",()=>setDay(today()),"btn small")),
   el("div",{class:"room-date-nav"},el("button",{type:"button",class:"btn small","aria-label":"이전 주",title:"이전 주",onclick:()=>setDay(addDays(selectedDay,-7))},"‹"),jump,el("button",{type:"button",class:"btn small","aria-label":"다음 주",title:"다음 주",onclick:()=>setDay(addDays(selectedDay,7))},"›")),
   weekStrip,el("div",{class:"room-day-summary"},el("h3",{},dayLabel(selectedDay)),el("div",{class:"room-summary-legend"},el("span",{},el("i",{class:"room-dot booked"}),"확정 "+roomDuration(duration)),el("span",{},el("i",{class:"room-dot available"}),"비어있음 "+roomDuration(86400000-duration)))),
   intervalBar,el("div",{class:"room-clock"},el("span",{},"00:00"),el("span",{},"06:00"),el("span",{},"12:00"),el("span",{},"18:00"),el("span",{},"24:00")),
   pending.length?el("p",{class:"room-pending-hint"},"이 날짜에 승인 대기 신청 "+pending.length+"건이 있어요. 확정 전에는 예약을 막지 않아요."):null,
-  slots,el("p",{class:"meta room-board-note"},"한국 시간 기준 · 승인된 예약만 사용 중으로 표시합니다."));
+  slots,el("p",{class:"meta room-board-note"},"한국 시간 기준 · 승인된 예약만 사용 중으로 표시합니다.")].filter(Boolean));
 }
 function roomForm(options={}){
+ const attachments=assetEditor("record",null);let savedId=null;
  const fallback=Math.ceil(Date.now()/1800000)*1800000;
  const startMs=options.start||fallback,endMs=options.end||startMs+3600000;
  const initialStart=localInput(startMs),initialEnd=localInput(endMs);
@@ -996,9 +1107,9 @@ function roomForm(options={}){
   }
   custom.hidden=duration!=="custom";
   const valid=Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=86400000;
-  preview.replaceChildren(el("strong",{},valid?"사용 시간 · "+roomDuration(end-start):"사용 시간을 확인해 주세요."),
+  preview.replaceChildren(...[el("strong",{},valid?"사용 시간 · "+roomDuration(end-start):"사용 시간을 확인해 주세요."),
    valid?el("span",{},fmt(start)+" ~ "+fmt(end)):null,
-   valid&&roomOverlap(start,end,roomOverview?.schedule)?el("span",{class:"error"},"확정된 예약과 시간이 겹쳐요. 다른 시간을 선택해 주세요."):null);
+   valid&&roomOverlap(start,end,roomOverview?.schedule)?el("span",{class:"error"},"확정된 예약과 시간이 겹쳐요. 다른 시간을 선택해 주세요."):null].filter(Boolean));
   for(const b of durationChoices.querySelectorAll("button")){const selected=b.dataset.duration===String(duration);b.classList.toggle("selected",selected);b.setAttribute("aria-pressed",String(selected));}
  };
  for(const [value,label] of [[1,"1시간 사용"],[2,"2시간 사용"],[3,"3시간 사용"],["custom","직접 입력"]]){
@@ -1013,15 +1124,17 @@ function roomForm(options={}){
    update();const [start,end]=timestamps();
    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>86400000)throw Error("사용 시간은 최대 24시간이며, 종료가 시작보다 늦어야 해요.");
    if(end<=Date.now()||(!roomManager()&&start<Date.now()-300000))throw Error("지난 시간에는 신청할 수 없어요.");
-   const {error}=await db.rpc("portal_room_create",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(start).toISOString(),p_end:new Date(end).toISOString()});
-   if(error)throw error;
+   await attachments.ready;
+   if(!savedId){const {data,error}=await db.rpc("portal_room_create",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(start).toISOString(),p_end:new Date(end).toISOString()});
+   if(error)throw error;savedId=data;}
+   await attachments.save(savedId);
    roomDay=seoulDay(new Date(start));roomBoardTab=roomManager()?"recent":"mine";roomBoardPage=1;
    closeModal();await loadData();page="room";render();toast(roomManager()?"예약을 등록했어요.":"신청했어요. 처리 결과는 알림으로 알려드려요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},el("p",{class:"meta"},roomManager()?"위원장·부위원장 등록은 별도 승인 없이 확정됩니다.":"위원장 또는 부위원장이 승인하면 예약이 확정됩니다."),
   field("사용 목적",purpose),field("사용 제목",title),el("div",{class:"room-form-time"},field("사용 날짜",startDate),field("시작 시간",startTime)),
   el("div",{class:"form"},el("strong",{},"사용 시간"),durationChoices,custom,preview),
-  field("상세 내용 · 선택 사항",note),err,save,btn("닫기",closeModal));
+  field("상세 내용 · 선택 사항",note),attachments.node,err,save,btn("닫기",closeModal));
  update();dialog(roomManager()?"위원회실 바로 등록":"위원회실 사용 신청",form);
 }
 async function roomDetails(id){
@@ -1037,6 +1150,7 @@ async function roomDetails(id){
   body.append(btn("신청 취소",()=>roomDecisionDialog(r,"cancel"),"btn danger"));
  }
  if(r.decision==="approved"&&(r.is_mine||roomManager())&&Date.parse(r.end_at)>Date.now())body.append(btn("예약 취소",()=>roomDecisionDialog(r,"cancel"),"btn danger"));
+ body.append(assetPanel("record",id,!!r.is_mine||roomManager()));
  dialog("위원회실 예약 상세",body);
 }
 function roomDecisionDialog(r,action){
@@ -1139,6 +1253,22 @@ function editForm(r=null,kind="task",day="",leadership=false){
  const options=scopeOptions();
  if(r?.calendar_scope&&!options.some(([id])=>id===r.calendar_scope))options.push([r.calendar_scope,scopeLabel(r.calendar_scope)]);
  const scope=select(options,r?.calendar_scope||defaultScope);
+ const meetingTypes=[["team","팀회의"],["collaboration","협업회의"],...(seesAllTeams()?[["leadership","팀장단회의"],["committee","전체회의"]]:[])];
+ if(r?.meeting_type&&!meetingTypes.some(([id])=>id===r.meeting_type))meetingTypes.push([r.meeting_type,{leadership:"팀장단회의",committee:"전체회의"}[r.meeting_type]]);
+ const meetingType=select(meetingTypes,r?.meeting_type||(r?.calendar_scope==="leaders"?"leadership":"team"));
+ const meetingMembers=el("fieldset",{class:"meeting-tags"},el("legend",{},"회의 태그 · 알림 받을 위원"));
+ const meetingMemberChecks=new Map();
+ const drawMeetingMembers=()=>{
+  const selected=new Set([...meetingMemberChecks].filter(([,c])=>c.checked).map(([id])=>id));
+  if(!meetingMemberChecks.size)for(const id of r?.tagged_member_ids||[])selected.add(id);
+  meetingMemberChecks.clear();meetingMembers.replaceChildren(el("legend",{},"회의 태그 · 알림 받을 위원"));
+  const leadership=meetingType.value==="leadership", ids=[...tagChecks].filter(([,c])=>c.checked).map(([id])=>id);
+  for(const m of members.filter(m=>memberAvailable(m)&&m.id!==me.id&&(leadership?leadershipTaskRole(m):meetingType.value==="committee"||ids.some(id=>requestTeamMember(m.team_id,id))))){
+   const check=input("checkbox","",{checked:selected.has(m.id)});meetingMemberChecks.set(m.id,check);
+   meetingMembers.append(el("label",{class:"checkfield"},check,m.name+" · "+jobLabel(m.job_title)));
+  }
+  if(!meetingMemberChecks.size)meetingMembers.append(el("p",{class:"meta"},"대상 팀을 먼저 선택해 주세요."));
+ };
  const tagChecks=new Map();let tagsChanged=false;
  const tagField=el("fieldset",{class:"meeting-tags"},el("legend",{},"회의 대상 팀 태그"),
   el("p",{class:"meta"},"선택한 팀의 회의 일정에 표시돼요. 여러 팀을 선택할 수 있어요."));
@@ -1150,6 +1280,28 @@ function editForm(r=null,kind="task",day="",leadership=false){
   tagField.append(el("label",{class:"checkfield"},check,label));
  }
  scope.addEventListener("change",()=>{if(!tagsChanged&&!r){const ids=tagDefaults(scope.value);for(const [id,check] of tagChecks)check.checked=ids.includes(id);}});
+ if(kind==="meeting"){
+  const changeType=()=>{
+   const type=meetingType.value;
+   const teamScope=r?.calendar_scope&&!["leaders","all"].includes(r.calendar_scope)?r.calendar_scope:
+    scopeOptions().some(([id])=>id===me.team_id)?me.team_id:scopeOptions().find(([id])=>!["all","leaders"].includes(id))?.[0];
+   const desired=type==="leadership"?"leaders":type==="committee"?"all":teamScope;
+   if([...scope.options].some(o=>o.value===desired))scope.value=desired;
+   scope.disabled=!seesAllTeams()||["leadership","committee"].includes(type);
+   for(const opt of scope.options)opt.hidden=["team","collaboration"].includes(type)&&["all","leaders"].includes(opt.value);
+   tagField.hidden=type==="leadership"||type==="committee";
+   const ids=type==="committee"?tagDefaults("all"):type==="leadership"?[]:[scope.value];
+   if(!r||tagsChanged||type!==r.meeting_type)for(const [id,c] of tagChecks)c.checked=ids.includes(id);
+   drawMeetingMembers();
+  };
+  for(const c of tagChecks.values())c.addEventListener("change",drawMeetingMembers);
+  scope.addEventListener("change",()=>{
+   if(!["team","collaboration"].includes(meetingType.value))return;
+   for(const [id,c] of tagChecks)c.checked=id===scope.value;
+   tagsChanged=true;drawMeetingMembers();
+  });
+  meetingType.addEventListener("change",changeType);changeType();
+ }
  const customColor=input("checkbox","",{checked:!!r?.calendar_color});
  const defaultColor=()=>calendarColor(scope.value);
  const color=input("color",r?.calendar_color||defaultColor(),{disabled:!customColor.checked});
@@ -1202,10 +1354,11 @@ function editForm(r=null,kind="task",day="",leadership=false){
   const values=Array.isArray(r?.[plural])&&r[plural].length?r[plural]:[r?.[single]];
   return values.filter(v=>typeof v==="string"&&v.trim()&&v.trim().toLowerCase()!=="null").map(v=>v.trim());
  };
- const resources=linkEditor("관련 자료 링크",existingLinks("resource_links","resource_url"),targetOnly);
+ const assets=targetOnly?null:assetEditor("record",r?.id,existingLinks("resource_links","resource_url"));
  const results=linkEditor("결과물 링크 · 선택",existingLinks("result_links","result_url"));
  const err=el("p",{class:"error",role:"alert"});
  const save=el("button",{type:"submit",class:"btn primary"},"저장");
+ let savedId=r?.id||null;
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();err.textContent="";save.disabled=true;
   try{
@@ -1214,7 +1367,8 @@ function editForm(r=null,kind="task",day="",leadership=false){
    if(timed&&(!start.value||!end.value||end.value<=start.value))throw Error("종료 시간을 시작 시간보다 늦게 지정해 주세요.");
    if(kind==="room"&&new Date(end.value)-new Date(start.value)>86400000)throw Error("위원회실은 한 번에 24시간까지 예약할 수 있어요.");
    const cleanUrl=v=>{if(v&&!/^https?:\/\//i.test(v))throw Error("링크는 http 또는 https로 시작해야 해요.");return v.trim();};
-   const resourceLinks=resources.values().map(cleanUrl),resultLinks=results.values().map(cleanUrl);
+   if(assets)await assets.ready;
+   const resourceLinks=(assets?assets.urls():existingLinks("resource_links","resource_url")).map(cleanUrl),resultLinks=results.values().map(cleanUrl);
    let data=targetOnly?{status:status.value,result_url:resultLinks[0]||"",result_links:resultLinks}:{
     title:title.value.trim(),description:desc.value.trim(),status:status.value,priority:priority.value,
     progress:status.value==="done"?100:(r?.progress||0),assignee_id:kind==="task"?(leadTask?leadAssignee.value:(selectedMemberTags()[0]||null)):kind==="request"?(r?.assignee_id||null):(assignee.value||null),due_on:workflow?(due.value||null):null,
@@ -1225,23 +1379,30 @@ function editForm(r=null,kind="task",day="",leadership=false){
    if(kind==="task"){data.tagged_member_ids=selectedMemberTags();if(!r&&leadTask)data.calendar_scope="leaders";}
    if(!r)Object.assign(data,{kind,team_id:leadTask?me.team_id:teamSel.value,target_team_id:kind==="request"?target.value:null});
    if(timed)data.calendar_scope=scope.value;
-   if(kind==="meeting")data.meeting_team_ids=[...tagChecks].filter(([,check])=>check.checked).map(([id])=>id);
+   if(kind==="meeting"){
+    data.meeting_type=meetingType.value;
+    data.meeting_team_ids=[...tagChecks].filter(([,check])=>check.checked).map(([id])=>id);
+    data.tagged_member_ids=[...meetingMemberChecks].filter(([,check])=>check.checked).map(([id])=>id);
+   }
    if(kind==="meeting"&&!seesAllTeams()&&scope.value!=="leaders"&&!hasMyMeetingTag(data))throw Error("본인 팀이나 소속 홍보·디자인팀을 대상 팀에 포함해 주세요.");
    if(timed)data.calendar_color=customColor.checked?color.value:null;
    if(kind==="meeting"&&r?.confirmed_slot_id&&(status.value==="todo"||iso(start.value)!==new Date(r.start_at).toISOString()||iso(end.value)!==new Date(r.end_at).toISOString()))data.confirmed_slot_id=null;
    if(!data.title&&!targetOnly)throw Error("제목을 입력해 주세요.");
-   const {error}=r?await db.from("portal_records").update(data).eq("id",r.id):await db.from("portal_records").insert(data);
-   if(error)throw error;closeModal();await loadData();render();toast("저장했어요.");
+   const result=savedId?await db.from("portal_records").update(data).eq("id",savedId).select("id").single():await db.from("portal_records").insert(data).select("id").single();
+   if(result.error)throw result.error;savedId=result.data.id;
+   if(assets)await assets.save(savedId);
+   closeModal();await loadData();render();toast("저장했어요.");
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
  }},field("제목",title),field("내용",desc),leadTask?field("담당 위원 · 위원장/부위원장/팀장",leadAssignee):field("담당 팀",teamSel),
- timed?field("표시할 캘린더",scope):null,kind==="meeting"?tagField:null,timed?colorField:null,
+ kind==="meeting"?field("회의 구분",meetingType):null,
+ timed?field("표시할 캘린더",scope):null,kind==="meeting"?tagField:null,kind==="meeting"?meetingMembers:null,timed?colorField:null,
  kind==="request"?field("요청받을 팀",target):null,
  timed?el("div",{class:"formrow"},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end)):null,
  timed?field("장소",loc):null,
  kind==="task"?memberTags:null,
  kind==="request"?el("p",{class:"meta"},"요청받을 팀 전체에 알림이 가고, 위원이 수락하거나 팀장·부팀장이 담당자를 배정해요."):null,
  workflow?dueControl:null,workflow?field("우선순위",priority):null,
- field("상태",status),resources.node,workflow?results.node:null,err,save);
+ field("상태",status),assets?.node||null,workflow?results.node:null,err,save);
  dialog((r?"수정 · ":"등록 · ")+(leadTask?"팀장단 업무":kinds[kind]),form);
 }
 function requestTeamMember(memberTeam,target){
@@ -1262,14 +1423,16 @@ async function details(r){
  if(r.is_cardnews)return cnDetails(r.id);
  if(r.kind==="room")return roomDetails(r.id);
  const body=el("div",{class:"form"});
- body.append(el("div",{class:"row"},el("span",{class:"pill "+r.kind},isLeadershipTask(r)?"팀장단 업무":kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
+ body.append(...[
+  el("div",{class:"row"},el("span",{class:"pill "+r.kind},isLeadershipTask(r)?"팀장단 업무":kinds[r.kind]),el("span",{class:"pill "+r.status},timedKind(r.kind)?calendarStatus(r.status):statuses[r.status])),
   el("p",{class:"meta"},timedKind(r.kind)?scopeLabel(recordScope(r)):isLeadershipTask(r)?"등록 · "+member(r.created_by)+" / 담당 · "+member(r.assignee_id):team(r.team_id)+(r.target_team_id?" → "+team(r.target_team_id):"")),
   r.kind==="request"?el("p",{class:"internal-visibility"},"요청 팀 · "+team(r.team_id)+" / 요청자 · "+member(r.created_by)):null,
-  el("h3",{},r.title),el("p",{class:"detailtext"},r.description||"설명이 없어요."),
-  el("p",{class:"meta"},r.start_at?fmt(r.start_at)+" ~ "+fmt(r.end_at):r.due_on?"마감 "+r.due_on:""),
-  el("p",{class:"meta"},r.location||"",r.assignee_id?" · 담당 "+member(r.assignee_id):""),
-  ...recordLinks(r,"resource_links","resource_url").map((url,i)=>safeLink("관련 자료 "+(i+1)+" 열기",url)).filter(Boolean),
-  ...recordLinks(r,"result_links","result_url").map((url,i)=>safeLink("결과물 "+(i+1)+" 열기",url)).filter(Boolean));
+  el("h3",{},cleanText(r.title)||"제목 없음"),el("p",{class:"detailtext"},cleanText(r.description)||"설명이 없어요."),
+  r.start_at?el("p",{class:"meta"},fmt(r.start_at)+" ~ "+fmt(r.end_at)):r.due_on?el("p",{class:"meta"},"마감 "+r.due_on):null,
+  cleanText(r.location)||r.assignee_id?el("p",{class:"meta"},cleanText(r.location),r.assignee_id?" · 담당 "+member(r.assignee_id):""):null,
+  assetPanel("record",r.id,r.kind==="request"&&requestTeamMember(me.team_id,r.target_team_id),recordLinks(r,"resource_links","resource_url")),
+  ...recordLinks(r,"result_links","result_url").map((url,i)=>safeLink("결과물 "+(i+1)+" 열기",url)).filter(Boolean)
+ ].filter(Boolean));
  const canEdit=isLeadershipTask(r)?canEditLeadership(r):r.kind==="schedule"?canManageCalendar():(isAdmin()||r.team_id===me.team_id||(r.kind==="task"&&requestTeamMember(me.team_id,r.team_id))||(r.kind==="request"&&requestTeamMember(me.team_id,r.target_team_id)));
  if(canEdit)body.append(btn("항목 수정",()=>editForm(r,r.kind)));
  if(r.kind==="request"&&r.target_team_id&&!["done","cancelled"].includes(r.status)){
