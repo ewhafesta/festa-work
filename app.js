@@ -408,33 +408,47 @@ function card(r){
  el("div",{class:"meta"},r.start_at?fmt(r.start_at)+(r.end_at?" ~ "+fmt(r.end_at):""):r.due_on?"마감 "+r.due_on:""));
 }
 const canSetDday=()=>me?.job_title==="chair";
-const canSetTeamStatus=id=>me?.team_id===id&&["team_lead","deputy_lead","part_lead"].includes(me?.job_title);
+const canSetTeamStatus=id=>me?.team_id===id&&["chair","vice","team_lead","deputy_lead","part_lead"].includes(me?.job_title);
 async function loadDashboardInfo(node){
- const {data,error}=await db.from("portal_dashboard_dday").select("*").eq("id","main").maybeSingle();
+ const {data,error}=await db.from("portal_dashboard_dday").select("*").order("target_date").order("id");
  if(!node.isConnected)return;
  if(error){node.replaceChildren(el("p",{class:"error"},"D-day 설정을 불러오지 못했어요."));return;}
- const days=data?Math.round((Date.parse(data.target_date+"T00:00:00Z")-Date.parse(today()+"T00:00:00Z"))/86400000):null;
- node.replaceChildren(el("section",{class:"dday-banner"},
-  el("div",{},el("div",{class:"eyebrow"},"FESTIVAL COUNTDOWN"),el("h2",{},data?.title||"축제 D-day"),el("p",{class:"meta"},data?data.target_date:"아직 목표일이 설정되지 않았어요.")),
-  el("strong",{class:"dday-number"},days===null?"D-?":days===0?"D-DAY":days>0?"D-"+days:"D+"+(-days)),
-  canSetDday()?btn("D-day 설정",()=>ddayForm(data),"btn small"):null));
+ const rows=data||[];
+ const countdown=row=>{
+  const days=Math.round((Date.parse(row.target_date+"T00:00:00Z")-Date.parse(today()+"T00:00:00Z"))/86400000);
+  return days===0?"D-DAY":days>0?"D-"+days:"D+"+(-days);
+ };
+ const banners=rows.map(row=>el("section",{class:"dday-banner"},
+  el("div",{},el("div",{class:"eyebrow"},"FESTIVAL COUNTDOWN"),el("h2",{},row.title),el("p",{class:"meta"},row.target_date)),
+  el("strong",{class:"dday-number"},countdown(row)),
+  canSetDday()?el("div",{class:"actions"},btn("수정",()=>ddayForm(row),"btn small"),btn("삭제",()=>run(()=>deleteDday(row)),"btn small danger")):null));
+ if(!rows.length)banners.push(el("section",{class:"dday-banner"},el("div",{},el("h2",{},"축제 D-day"),el("p",{class:"meta"},"아직 목표일이 설정되지 않았어요.")),el("strong",{class:"dday-number"},"D-?")));
+ node.replaceChildren(...banners,...(canSetDday()?[btn("+ D-day 추가",()=>ddayForm(null,!rows.length),"btn small")]:[]));
 }
-function ddayForm(row){
+function ddayForm(row=null,primary=false){
  if(!canSetDday())return;
  const title=input("text",row?.title||"",{required:true,maxLength:80,placeholder:"예: 대동제"}),date=input("date",row?.target_date||today(),{required:true}),err=el("p",{class:"error",role:"alert"});
  const save=el("button",{type:"submit",class:"btn primary"},"저장");
- dialog("D-day 설정",el("form",{class:"form",onsubmit:async e=>{
+ dialog(row?"D-day 수정":"D-day 추가",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;
-  try{const {error}=await db.from("portal_dashboard_dday").upsert({id:"main",title:title.value.trim(),target_date:date.value,updated_at:new Date().toISOString()});if(error)throw error;closeModal();render();toast("D-day를 저장했어요.");}
-  catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
+  try{
+   const payload={title:title.value.trim(),target_date:date.value,updated_at:new Date().toISOString()};
+   const q=row?db.from("portal_dashboard_dday").update(payload).eq("id",row.id):db.from("portal_dashboard_dday").insert(primary?{...payload,id:"main"}:payload);
+   const {error}=await q;if(error)throw error;closeModal();render();toast("D-day를 저장했어요.");
+  }catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
  }},field("축제 이름",title),field("목표일",date),err,save));
+}
+async function deleteDday(row){
+ if(!canSetDday()||!window.confirm('"'+row.title+'" D-day를 삭제할까요?'))return;
+ const {error}=await db.from("portal_dashboard_dday").delete().eq("id",row.id);
+ if(error)throw error;render();toast("D-day를 삭제했어요.");
 }
 async function loadTeamStatuses(node){
  const {data,error}=await db.from("portal_dashboard_team_status").select("*");
  if(!node.isConnected)return;
  const heading=el("div",{class:"row between sectionhead"},el("h2",{},"팀 상태메시지"));
  if(error){node.replaceChildren(heading,el("p",{class:"error"},"팀 상태를 불러오지 못했어요."));return;}
- const units=teams.filter(t=>["team","parent","part"].includes(t.unit_type||"team"));
+ const units=teams.filter(t=>["chair","vice"].includes(t.id)||["team","parent","part"].includes(t.unit_type||"team"));
  node.replaceChildren(heading,el("div",{class:"team-status-grid"},...units.map(t=>{
   const status=(data||[]).find(r=>r.team_id===t.id);
   return el("article",{class:"team-status-card"},el("strong",{},team(t.id)),el("p",{class:"team-bubble"},status?.message||"아직 상태메시지가 없어요."),

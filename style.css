@@ -750,3 +750,5 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
  .mobile-time-column .festival-time-event strong,.mobile-time-column .festival-time-event small{overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
  .mobile-time-column .festival-time-event small{font-size:.59rem}
 }
+.dashboard-info{display:grid;gap:10px}
+.dashboard-info>.btn{justify-self:start}
