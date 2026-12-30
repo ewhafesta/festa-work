@@ -226,3 +226,11 @@ dialog::backdrop{background:#27423678}
 }
 
 .brand{font-family:var(--display)}
+
+.notification-bell{position:relative;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;width:40px;height:40px;background:#fff;color:var(--dark);flex:none}
+.notification-count{position:absolute;top:-5px;right:-5px;min-width:18px;height:18px;padding:0 3px;border-radius:20px;background:#246448;color:white;font-size:.65rem;font-weight:750;display:grid;place-items:center}
+.notification-count[hidden]{display:none}
+.record.unread{background:#e3f0e6;border-color:#9cbea6}
+.date-choices{display:flex;flex-wrap:wrap;gap:7px}
+.date-control{gap:8px}
+@media(max-width:760px){.topbar{gap:10px}.notification-bell{margin-left:auto}.profile-menu{margin-left:0}}

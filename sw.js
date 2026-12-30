@@ -1,7 +1,7 @@
 "use strict";
-const CACHE = "efwork-shell-v12";
+const CACHE = "efwork-shell-v13";
 const SDK = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js";
-const shell = ["./","./index.html","./style.css?v=12","./app.js?v=12","./artwork.svg?v=12","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png"];
+const shell = ["./","./index.html","./style.css?v=13","./app.js?v=13","./artwork.svg?v=13","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png"];
 const urls = new Set(shell.map(p=>new URL(p,self.location.href).href));
 self.addEventListener("install",event=>{
  event.waitUntil((async()=>{
@@ -33,5 +33,26 @@ self.addEventListener("fetch",event=>{
   }catch{
    return (await cache.match(key))||new Response("인터넷 연결을 확인해 주세요.",{status:503,headers:{"Content-Type":"text/plain; charset=utf-8"}});
   }
+ })());
+});
+
+self.addEventListener("push",event=>{
+ let data={};try{data=event.data?.json()||{};}catch{}
+ event.waitUntil(self.registration.showNotification(data.title||"EFWork 업무 알림",{
+  body:"EFWork에서 업무 내용을 확인하세요.",icon:new URL("./icon-192.png",self.location.href).href,
+  badge:new URL("./icon-192.png",self.location.href).href,
+  data:{record_id:data.record_id||null},tag:data.notification_id||undefined
+ }));
+});
+self.addEventListener("notificationclick",event=>{
+ event.notification.close();
+ const url=new URL("./",self.location.href);
+ if(event.notification.data?.record_id)url.searchParams.set("record",event.notification.data.record_id);
+ event.waitUntil((async()=>{
+  const clientsList=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  for(const client of clientsList)if(new URL(client.url).origin===url.origin&&new URL(client.url).pathname.startsWith(url.pathname)){
+   await client.navigate(url.href);return client.focus();
+  }
+  return self.clients.openWindow(url.href);
  })());
 });
