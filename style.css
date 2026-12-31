@@ -847,3 +847,14 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .profile-avatar{overflow:hidden;flex:none}
 .profile-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .profile-photo-preview .avatar{width:80px;height:80px;font-size:1.6rem}
+
+/* Keep staff names beside their checkboxes, including in narrow dialogs. */
+.staff-choice-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:start;gap:7px}
+.staff-choice-list .staff-choice{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-width:0;padding:9px 10px;text-align:left;cursor:pointer}
+.staff-choice-list .staff-choice input[type="checkbox"]{width:19px;height:19px;min-width:19px;max-width:19px;flex:0 0 19px;margin:0;padding:0;accent-color:var(--accent)}
+.staff-choice-list .staff-choice span{display:flex;flex:1 1 auto;flex-wrap:wrap;align-items:baseline;justify-content:flex-start;gap:2px 8px;min-width:0;word-break:keep-all;overflow-wrap:normal}
+.staff-choice-list .staff-choice small{white-space:nowrap}
+.staff-time-section{display:grid;gap:10px;padding:13px;border:1px solid var(--line);border-radius:14px}
+.staff-time-section p,.staff-program-time{margin:0}
+.staff-time-tools{display:flex;flex-wrap:wrap;gap:7px}
+.staff-time-tools .btn{font-size:.8rem;padding:7px 10px}

@@ -1711,7 +1711,7 @@ async function festivalSlotForm(row=null,seed=null){
  const teamSel=select(allowed.map(t=>[t.id,team(t.id)]),row?.team_id||seed?.team_id||allowed.find(t=>t.id===me.team_id)?.id||allowed[0]?.id||"");
  const day=input("date",row?seoulDay(new Date(row.starts_at)):seed?.day||staffDate,{required:true});
  const start=input("time",row?timeLabel(row.starts_at):seed?.start||"09:00",{required:true}),end=input("time",row?timeLabel(row.ends_at):seed?.end||"10:00",{required:true});
- const endDay=input("date",row?seoulDay(new Date(row.ends_at)):seed?.day||staffDate,{required:true});
+ const endDay=input("date",row?seoulDay(new Date(row.ends_at)):seed?.endDay||seed?.day||staffDate,{required:true});
  const needed=input("number",row?.needed||seed?.needed||3,{min:1,max:100,required:true,step:1});
  const role=input("text",row?.role_name||"",{maxLength:100,placeholder:"선택 입력"});
  const selected=new Set(),locked=new Set();
@@ -1741,15 +1741,39 @@ async function festivalSlotForm(row=null,seed=null){
   }
   if(!choicesMembers.length)choices.append(el("p",{class:"meta"},"이 팀에 배정할 위원이 없어요."));
  };
- const fill=()=>{
-  if(row)return;const p=programs.find(x=>x.id===program.value);if(!p)return;
-  if(p.starts_at){day.value=seoulDay(new Date(p.starts_at));endDay.value=day.value;start.value=timeLabel(p.starts_at);}
-  if(p.ends_at){endDay.value=seoulDay(new Date(p.ends_at));end.value=timeLabel(p.ends_at);}
-  if(allowed.some(t=>t.id===p.responsible_team_id))teamSel.value=p.responsible_team_id;
+ const programTime=el("p",{class:"meta staff-program-time"});
+ let previousDay=day.value;
+ const showProgramTime=()=>{
+  const p=programs.find(x=>x.id===program.value);
+  const format=v=>seoulDay(new Date(v))+" "+timeLabel(v);
+  programTime.textContent=p?.starts_at&&p?.ends_at?"프로그램 시간 · "+format(p.starts_at)+" ~ "+format(p.ends_at):"프로그램 시간이 아직 정해지지 않았어요.";
  };
- program.addEventListener("change",()=>{fill();run(refresh);});
+ const fill=(before=0,after=0,applyTeam=false)=>{
+  const p=programs.find(x=>x.id===program.value);if(!p)return;
+  if(p.starts_at){
+   const a=new Date(Date.parse(p.starts_at)-before*60000);
+   day.value=seoulDay(a);start.value=timeLabel(a);previousDay=day.value;
+   if(!p.ends_at)endDay.value=day.value;
+  }
+  if(p.ends_at){
+   const b=new Date(Date.parse(p.ends_at)+after*60000);
+   endDay.value=seoulDay(b);end.value=timeLabel(b);
+  }
+  if(applyTeam&&allowed.some(t=>t.id===p.responsible_team_id)&&teamSel.value!==p.responsible_team_id){
+   teamSel.value=p.responsible_team_id;
+   for(const id of [...selected])if(!locked.has(id))selected.delete(id);
+  }
+ };
+ const timeTools=el("div",{class:"staff-time-tools"},
+  btn("프로그램 시간으로 맞추기",()=>{fill();run(refresh);},"btn"),
+  btn("준비·정리 각 30분",()=>{fill(30,30);run(refresh);},"btn"));
+ program.addEventListener("change",()=>{showProgramTime();if(!row)fill(0,0,true);run(refresh);});
  teamSel.addEventListener("change",()=>{for(const id of [...selected])if(!locked.has(id))selected.delete(id);run(refresh);});
- day.addEventListener("change",()=>{endDay.value=day.value;run(refresh);});
+ day.addEventListener("change",()=>{
+  const offset=previousDay&&endDay.value?Math.round((Date.parse(endDay.value)-Date.parse(previousDay))/86400000):0;
+  if(day.value)endDay.value=addDays(day.value,Number.isFinite(offset)?Math.max(0,offset):0);
+  previousDay=day.value;run(refresh);
+ });
  for(const x of [start,end,endDay])x.addEventListener("change",()=>run(refresh));
  needed.addEventListener("input",()=>{count.textContent="선택 "+selected.size+" / 필요 "+needed.value+"명";});
  let continueEntry=false;
@@ -1758,23 +1782,27 @@ async function festivalSlotForm(row=null,seed=null){
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;try{
    const a=iso(day.value+"T"+start.value),b=iso(endDay.value+"T"+end.value);
-   if(!teamSel.value||Date.parse(b)<=Date.parse(a)||Date.parse(b)-Date.parse(a)>86400000)throw Error("팀과 근무 시간을 확인해 주세요.");
+   if(!teamSel.value)throw Error("배치 팀을 선택해 주세요.");
+   if(!a||!b||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<=Date.parse(a))throw Error("종료 시간은 시작 시간보다 늦어야 해요.");
+   if(Date.parse(b)-Date.parse(a)>86400000)throw Error("한 배치의 근무 시간은 최대 24시간이에요.");
    const valid=new Set(members.filter(m=>requestTeamMember(m.team_id,teamSel.value)).map(m=>m.id));
    if([...selected].some(id=>!valid.has(id)))throw Error("기존 배정 위원의 팀을 확인해 주세요.");
    const {error}=await db.rpc("portal_festival_save_slot",{p_slot:row?.id||null,p_program:program.value,p_team:teamSel.value,p_start:a,p_end:b,p_needed:Number(needed.value),p_role:role.value.trim(),p_members:[...selected]});
    if(error)throw error;staffDate=day.value;staffView="all";
-   const nextSeed={program_id:program.value,team_id:teamSel.value,day:day.value,start:start.value,end:end.value,needed:Number(needed.value)};
+   const nextSeed={program_id:program.value,team_id:teamSel.value,day:day.value,endDay:endDay.value,start:start.value,end:end.value,needed:Number(needed.value)};
    closeModal();render();toast("배치를 저장했어요.");
    if(continueEntry)await festivalSlotForm(null,nextSeed);
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},field("프로그램",program),field("배치 팀",teamSel),field("날짜",day),el("div",{class:"formrow"},field("시작",start),field("종료",end)),
-  el("details",{},el("summary",{},"다음 날 종료·역할 설정"),field("종료 날짜",endDay),field("역할 · 선택",role)),
-  field("필요 인원",needed),count,choices,err,el("div",{class:"actions"},save,next));
+ }},field("프로그램",program),programTime,field("배치 팀",teamSel),
+  el("section",{class:"staff-time-section"},el("strong",{},"스태프 근무 시간"),
+   el("p",{class:"meta"},"프로그램 시작 전이나 종료 후에도 자유롭게 설정할 수 있어요."),
+   timeTools,field("시작 날짜",day),el("div",{class:"formrow"},field("시작 시간",start),field("종료 시간",end)),field("종료 날짜",endDay)),
+  field("역할 · 선택",role),field("필요 인원",needed),count,choices,err,el("div",{class:"actions"},save,next));
  if(row)form.append(btn("배치 삭제",()=>{if(window.confirm("위원 배정을 먼저 해제한 뒤 삭제할까요?"))run(async()=>{
   const {error}=await db.from("portal_festival_staff_slots").delete().eq("id",row.id);if(error)throw error;closeModal();render();
  });},"btn danger"));
  dialog(row?"배치 바로 수정":"프로그램 배치 등록",form);
- if(!seed)fill();await refresh();
+ if(!row&&!seed)fill(0,0,true);showProgramTime();await refresh();
 }
 function festivalAttendanceRow(r,programTitle){
  const status=arrivalLabels[r.arrival_status]||"미출근",departure=departureLabels[r.departure_status]||"퇴근 전";
