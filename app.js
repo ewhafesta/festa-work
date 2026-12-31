@@ -186,7 +186,7 @@ function dialog(title,body){
  closeModal();
  const submit=body.matches?.("form")?body.querySelector('button[type="submit"]'):null;
  let saveTop=null;
- if(submit&&submit.textContent.includes("저장")){
+ if(submit&&/저장|등록|게시|전달|신청하기|발급/.test(submit.textContent)){
   saveTop=btn("저장하기",()=>body.requestSubmit(submit),"btn primary dialog-save");
   saveTop.disabled=submit.disabled;submit.style.display="none";
   new MutationObserver(()=>{saveTop.disabled=submit.disabled;}).observe(submit,{attributes:true,attributeFilter:["disabled"]});
@@ -2157,7 +2157,7 @@ function roomOpenForm(){
 function roomPage(main){
  if(!roomDay)roomDay=today();
  header(main,"위원회실 예약","사용 목적에 맞춰 예약을 신청하고 확정된 사용 시간을 확인하세요.",
-  [btn(roomManager()?"+ 바로 예약 등록":"+ 위원회실 사용 신청",roomOpenForm,"btn primary")]);
+  [btn(roomManager()?"+ 빠른 등록":"+ 위원회실 사용 신청",roomOpenForm,"btn primary")]);
  const board=el("section",{class:"panel section room-panel"},el("h2",{},"예약 신청 게시판"),el("p",{class:"meta"},"신청 현황을 불러오는 중이에요."));
  const schedule=el("section",{class:"panel section room-panel"},el("h2",{},"시간별 사용 현황"),el("p",{class:"meta"},"확정된 예약을 불러오는 중이에요."));
  main.append(board,schedule);
@@ -2275,7 +2275,7 @@ function roomForm(options={}){
   const b=btn(label,()=>{duration=value;update();if(value==="custom")endDate.focus();},"room-duration");b.dataset.duration=String(value);durationChoices.append(b);
  }
  for(const node of [startDate,startTime,endDate,endTime])node.addEventListener("change",update);
- const save=el("button",{type:"submit",class:"btn primary"},roomManager()?"바로 예약 등록":"사용 신청하기");
+ const save=el("button",{type:"submit",class:"btn primary"},roomManager()?"빠른 등록":"사용 신청하기");
  const form=el("form",{class:"form room-form",onsubmit:async e=>{
   e.preventDefault();save.disabled=true;err.textContent="";
   try{
@@ -2293,8 +2293,8 @@ function roomForm(options={}){
  }},el("p",{class:"meta"},roomManager()?"위원장·부위원장 등록은 별도 승인 없이 확정됩니다.":"위원장 또는 부위원장이 승인하면 예약이 확정됩니다."),
   field("사용 목적",purpose),field("사용 제목",title),el("div",{class:"room-form-time"},field("사용 날짜",startDate),field("시작 시간",startTime)),
   el("div",{class:"form"},el("strong",{},"사용 시간"),durationChoices,custom,preview),
-  exclusiveField,field("상세 내용 · 선택 사항",note),attachments.node,err,save,btn("닫기",closeModal));
- update();dialog(roomManager()?"위원회실 바로 등록":"위원회실 사용 신청",form);
+  exclusiveField,el("details",{class:"room-extra"},el("summary",{},"추가 안내·첨부 · 선택"),field("상세 내용 · 선택 사항",note),attachments.node),err,save,btn("닫기",closeModal));
+ update();dialog(roomManager()?"위원회실 빠른 등록":"위원회실 사용 신청",form);
 }
 async function roomDetails(id){
  const {data:r,error}=await db.rpc("portal_room_entry",{p_id:id});

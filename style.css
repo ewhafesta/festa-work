@@ -891,3 +891,11 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .meeting-template-panel[open]> *+*{margin-top:10px}
 .participant-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:240px;overflow:auto}
 .participant-list .checkfield{min-width:0;overflow-wrap:anywhere}
+
+/* Prevent page double-tap zoom while keeping normal scrolling. */
+html,body{touch-action:manipulation}
+@media(max-width:760px){
+ input:not([type=checkbox]):not([type=radio]):not([type=color]),textarea,select,[contenteditable=true]{font-size:max(16px,1em)}
+}
+.room-extra>summary{cursor:pointer;font-weight:700;color:var(--dark)}
+.room-extra[open]> *+*{margin-top:12px}
