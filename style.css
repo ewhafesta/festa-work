@@ -911,3 +911,12 @@ html,body{touch-action:manipulation}
 .room-source-item{display:block;text-align:left;border:1px solid var(--line);background:#f2f8f3;color:var(--dark);border-radius:10px;padding:9px 11px;overflow-wrap:anywhere}
 .room-source-item:hover{background:#e1f0e3}
 .room-extra>input{width:100%;margin-top:9px}
+
+/* Compact, voluntary room check-in. */
+.room-presence{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:14px;background:#eef6ef}
+.room-presence-status{display:flex;align-items:baseline;gap:10px;min-width:0;flex:1}
+.room-presence-status strong{flex:none;color:var(--dark);font-size:.9rem}
+.room-presence-names{color:#496557;font-size:.87rem;overflow-wrap:anywhere;min-width:0}
+.room-presence-actions{display:flex;align-items:center;gap:5px;flex:none}
+.room-presence-refresh{min-width:34px;padding:5px!important}
+@media(max-width:600px){.room-presence{padding:8px 10px;gap:6px}.room-presence-status{flex-direction:column;gap:2px}.room-presence-actions .btn{white-space:nowrap}}

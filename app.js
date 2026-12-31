@@ -2156,13 +2156,42 @@ function roomOpenForm(){
  const defaultStart=day===today()?Math.ceil(Date.now()/1800000)*1800000:dayStart(day)+9*3600000;
  roomForm({start:defaultStart,end:defaultStart+3600000});
 }
+function roomPresencePanel(){
+ const panel=el("section",{class:"room-presence","aria-label":"위원회실 현재 이용자"});
+ let people=null,busy=false,failed=false;
+ const draw=()=>{
+  const mine=people?.some(p=>p.is_mine)||false;
+  const status=el("div",{class:"room-presence-status","aria-live":"polite"},
+   el("strong",{},"지금 사용 중"),
+   el("span",{class:"room-presence-names"},failed?"현황을 불러오지 못했어요.":people===null?"확인 중…":people.length?people.map(p=>p.name+(p.is_mine?"(나)":"")).join(" · "):"현재 체크인한 위원이 없어요."));
+  const toggle=btn(mine?"사용 종료":"사용중",()=>change(!mine),"btn small "+(mine?"":"primary"));
+  toggle.disabled=busy||people===null||failed;
+  const refresh=btn("↻",()=>load(),"btn small room-presence-refresh");
+  refresh.setAttribute("aria-label","현재 이용자 새로고침");refresh.disabled=busy;
+  panel.replaceChildren(status,el("div",{class:"room-presence-actions"},toggle,refresh));
+ };
+ const load=async()=>{
+  if(busy)return;busy=true;draw();
+  try{const {data,error}=await db.rpc("portal_room_presence_list");if(error)throw error;people=Array.isArray(data)?data:[];failed=false;}
+  catch{failed=true;}finally{busy=false;if(panel.isConnected)draw();}
+ };
+ const change=async present=>{
+  if(busy)return;busy=true;draw();
+  try{const {data,error}=await db.rpc("portal_room_presence_set",{p_present:present});if(error)throw error;
+   people=Array.isArray(data)?data:[];failed=false;toast(present?"사용중으로 표시했어요. 4시간 후 자동 종료돼요.":"사용을 종료했어요.");
+  }catch(e){toast(errorText(e));}finally{busy=false;if(panel.isConnected)draw();}
+ };
+ const onVisible=()=>{if(!panel.isConnected){document.removeEventListener("visibilitychange",onVisible);return;}if(!document.hidden)load();};
+ document.addEventListener("visibilitychange",onVisible);
+ draw();queueMicrotask(load);return panel;
+}
 function roomPage(main){
  if(!roomDay)roomDay=today();
  header(main,"위원회실 예약","사용 목적에 맞춰 예약을 신청하고 확정된 사용 시간을 확인하세요.",
   [btn(roomManager()?"+ 빠른 등록":"+ 위원회실 사용 신청",roomOpenForm,"btn primary")]);
  const board=el("section",{class:"panel section room-panel"},el("h2",{},"예약 신청 게시판"),el("p",{class:"meta"},"신청 현황을 불러오는 중이에요."));
  const schedule=el("section",{class:"panel section room-panel"},el("h2",{},"시간별 사용 현황"),el("p",{class:"meta"},"확정된 예약을 불러오는 중이에요."));
- main.append(schedule,board);
+ main.append(roomPresencePanel(),schedule,board);
  const requestedDay=roomDay;
  run(async()=>{
   try{
