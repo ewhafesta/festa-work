@@ -401,7 +401,27 @@ function navButton(id,label,cls=""){
  return el("button",{type:"button",class:cls+(page===id?" active":""),"aria-current":page===id?"page":null,onclick:()=>go(id)},icon(id),el("span",{},label));
 }
 function moreMenu(){
- dialog("업무 메뉴",el("div",{class:"more-menu"},...visibleNav().map(([id,,label])=>el("button",{type:"button",class:"more-item",onclick:()=>{closeModal();go(id);}},icon(id),label))));
+ const groups=[
+  ["대시보드",["home"],"home"],
+  ["소식·축제",["notices","festival"],"news"],
+  ["일정·업무",["calendar","task","space"],"work"],
+  ["협업·회의",["request","meeting","room"],"collab"],
+  ["출석",["attendance"],"attendance"],
+  ["위원회 관리",["organization","accounts"],"manage"]
+ ];
+ const available=new Map(visibleNav().map(([id,,label])=>[id,label]));
+ const menu=el("nav",{class:"grouped-more-menu","aria-label":"업무 메뉴 그룹"});
+ for(const [title,ids,color] of groups){
+  const entries=ids.filter(id=>available.has(id));
+  if(!entries.length)continue;
+  menu.append(el("section",{class:"more-group more-group-"+color},
+   el("h3",{},title),
+   el("div",{class:"more-group-items"},...entries.map(id=>el("button",{
+    type:"button",class:"more-group-item"+(page===id?" active":""),"aria-current":page===id?"page":null,
+    onclick:()=>{closeModal();go(id);}
+   },icon(id),el("span",{},available.get(id)))))));
+ }
+ dialog("업무 메뉴",menu);
 }
 function render(){
  if(!me)return;
