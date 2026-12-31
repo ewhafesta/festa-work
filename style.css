@@ -874,3 +874,15 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
  .festival-manual-grid .festival-expand{padding:8px}
  .festival-manual-grid .festival-meta-row{gap:4px}
 }
+
+.dialog-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.dialog-save{min-height:38px;padding:7px 14px}
+.calendar-team-picker{margin-top:20px;padding:13px;border:1px solid var(--line);border-radius:14px;background:#f5faf6}
+.calendar-team-picker summary{cursor:pointer;font-weight:700;color:var(--dark)}
+.calendar-team-picker .scope-buttons{margin-top:12px}
+.comment-form textarea{min-height:76px;resize:vertical}
+.meeting-template-panel{display:grid;gap:10px;border:1px solid var(--line);border-radius:14px;padding:12px;background:#f3f8f4}
+.meeting-template-panel summary{font-weight:700;cursor:pointer;color:var(--dark)}
+.meeting-template-panel[open]> *+*{margin-top:10px}
+.participant-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:240px;overflow:auto}
+.participant-list .checkfield{min-width:0;overflow-wrap:anywhere}
