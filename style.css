@@ -906,3 +906,8 @@ html,body{touch-action:manipulation}
 .room-weekdays{display:flex;gap:5px;flex-wrap:wrap}
 .room-weekday{display:flex;align-items:center;gap:4px;padding:6px 9px;border:1px solid var(--line);border-radius:10px;background:white;cursor:pointer}
 .room-weekday input{margin:0;accent-color:var(--accent)}
+
+.room-calendar-sources{display:grid;gap:6px;max-height:260px;overflow:auto;margin:8px 0}
+.room-source-item{display:block;text-align:left;border:1px solid var(--line);background:#f2f8f3;color:var(--dark);border-radius:10px;padding:9px 11px;overflow-wrap:anywhere}
+.room-source-item:hover{background:#e1f0e3}
+.room-extra>input{width:100%;margin-top:9px}
