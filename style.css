@@ -899,3 +899,10 @@ html,body{touch-action:manipulation}
 }
 .room-extra>summary{cursor:pointer;font-weight:700;color:var(--dark)}
 .room-extra[open]> *+*{margin-top:12px}
+
+.room-repeat{display:grid;gap:10px;padding:13px;border:1px solid var(--line);border-radius:14px;background:#f3f8f4}
+.room-repeat-options{display:grid;gap:10px}
+.room-repeat-options[hidden]{display:none}
+.room-weekdays{display:flex;gap:5px;flex-wrap:wrap}
+.room-weekday{display:flex;align-items:center;gap:4px;padding:6px 9px;border:1px solid var(--line);border-radius:10px;background:white;cursor:pointer}
+.room-weekday input{margin:0;accent-color:var(--accent)}

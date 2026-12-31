@@ -205,7 +205,7 @@ async function getAssets(kind,id){
 }
 function assetEditor(kind,id,legacy=[]){
  const root=el("section",{class:"form asset-editor"}), links=el("div",{class:"link-rows"}), files=el("div",{class:"asset-files"}), existingFiles=el("div",{class:"asset-files"});
- const entries=[],queued=[],removed=new Set();let loaded=false;
+ const entries=[],queued=[],removed=new Set(),uploaded=new Map();let loaded=false;
  const addLink=(title="",url="",original=null)=>{
   const name=input("text",title,{maxLength:240,placeholder:"예: 회의 기획안"}),address=input("url",url,{maxLength:2000,placeholder:"https://"});
   const entry={name,address,original,row:null};entries.push(entry);
@@ -233,7 +233,7 @@ function assetEditor(kind,id,legacy=[]){
  // Load before saving, so editing a post retains its existing attachments.
  const ready=load().catch(e=>{root.append(el("p",{class:"error"},errorText(e)));throw e;});
  ready.catch(()=>{});
- async function save(parentId){
+ async function save(parentId,{keepDraft=false}={}){
   await ready;
   const desired=entries.filter(e=>e.name.value.trim()||e.address.value.trim());
   for(const e of desired)if(!e.name.value.trim()||!/^https?:\/\/[^\s]+$/i.test(e.address.value.trim()))throw Error("링크 제목과 올바른 주소를 입력해 주세요.");
@@ -245,18 +245,20 @@ function assetEditor(kind,id,legacy=[]){
   }
   for(const e of desired){
    const title=e.name.value.trim(),address=e.address.value.trim();
-   if(e.original&&e.original.title===title&&e.original.address===address)continue;
-   if(e.original){const {error}=await db.from("portal_post_assets").delete().eq("id",e.original.id);if(error)throw error;e.original=null;}
+   if(e.original?.parent_id===parentId&&e.original.title===title&&e.original.address===address)continue;
+   if(e.original?.parent_id===parentId){const {error}=await db.from("portal_post_assets").delete().eq("id",e.original.id);if(error)throw error;e.original=null;}
    const {data,error}=await db.from("portal_post_assets").insert({parent_kind:kind,parent_id:parentId,asset_type:"link",title,address}).select().single();
    if(error)throw error;e.original=data;
   }
+  const sent=uploaded.get(parentId)||new Set();uploaded.set(parentId,sent);
   for(const f of [...queued]){
+   if(sent.has(f))continue;
    const address=kind+"/"+parentId+"/"+crypto.randomUUID();
    const {error:uploadError}=await db.storage.from(assetBucket).upload(address,f,{contentType:f.type||"application/octet-stream"});
    if(uploadError)throw uploadError;
    const {error}=await db.from("portal_post_assets").insert({parent_kind:kind,parent_id:parentId,asset_type:"file",title:f.name.slice(0,240),address,mime:f.type||"application/octet-stream",size_bytes:f.size});
    if(error){await db.storage.from(assetBucket).remove([address]);throw error;}
-   queued.splice(queued.indexOf(f),1);
+   sent.add(f);if(!keepDraft)queued.splice(queued.indexOf(f),1);
   }
   drawFiles();
  }
@@ -2257,6 +2259,42 @@ function roomForm(options={}){
  const custom=el("div",{class:"room-form-time"},field("종료 날짜",endDate),field("종료 시간",endTime));
  const preview=el("div",{class:"room-time-preview"}),err=el("p",{class:"error",role:"alert"});
  const durationChoices=el("div",{class:"room-duration-choices","aria-label":"사용 시간 선택"});
+ const repeat=input("checkbox",""),repeatEnd=input("date",addDays(initialStart.slice(0,10),28));
+ const weekdayNames=["일","월","화","수","목","금","토"];
+ const weekdayOf=d=>new Date(d+"T00:00:00Z").getUTCDay();
+ const weekChecks=weekdayNames.map((_,i)=>input("checkbox","",{checked:i===weekdayOf(initialStart.slice(0,10))}));
+ const repeatInfo=el("p",{class:"meta",role:"status"});
+ const repeatOptions=el("div",{class:"room-repeat-options"},
+  el("div",{class:"room-weekdays"},...weekChecks.map((c,i)=>el("label",{class:"room-weekday"},c,weekdayNames[i]))),
+  field("반복 종료 날짜 · 해당 날짜 포함",repeatEnd),repeatInfo);
+ const repeatField=roomManager()?el("section",{class:"room-repeat"},el("label",{class:"checkfield"},repeat,"매주 반복 등록"),repeatOptions):null;
+ let customWeekdays=false;
+ const repeatDays=()=>{
+  const first=startDate.value,last=repeatEnd.value;
+  if(!first||!last||last<first)return [];
+  const span=(Date.parse(last)-Date.parse(first))/86400000;
+  if(!Number.isFinite(span)||span>366)return [];
+  const selected=new Set(weekChecks.flatMap((c,i)=>c.checked?[i]:[])),days=[];
+  if(!selected.size)return days;
+  for(let d=first;d<=last;d=addDays(d,1))if(selected.has(weekdayOf(d)))days.push(d);
+  return days;
+ };
+ const updateRepeat=()=>{
+  repeatOptions.hidden=!repeat.checked;repeatEnd.required=repeat.checked;repeatEnd.disabled=!repeat.checked;
+  const span=startDate.value&&repeatEnd.value?(Date.parse(repeatEnd.value)-Date.parse(startDate.value))/86400000:NaN;
+  const days=repeatDays();
+  repeatInfo.textContent=!Number.isFinite(span)||span<0?"시작일 이후의 종료 날짜를 선택해 주세요.":
+   span>366?"반복 기간은 최대 1년까지 선택해 주세요.":!days.length?"반복할 요일을 선택해 주세요.":
+   days.length+"회 예약 · "+dayLabel(days[0])+" ~ "+dayLabel(days.at(-1));
+ };
+ repeat.addEventListener("change",updateRepeat);repeatEnd.addEventListener("change",updateRepeat);
+ for(const c of weekChecks)c.addEventListener("change",()=>{customWeekdays=true;updateRepeat();});
+ startDate.addEventListener("change",()=>{
+  if(!customWeekdays&&startDate.value)weekChecks.forEach((c,i)=>c.checked=i===weekdayOf(startDate.value));
+  updateRepeat();
+ });
+ updateRepeat();
+ const created=new Map(),attached=new Set();
  let duration=(endMs-startMs===3600000)?1:(endMs-startMs===7200000)?2:(endMs-startMs===10800000)?3:"custom";
  const timestamps=()=>[Date.parse(startDate.value+"T"+startTime.value+"+09:00"),Date.parse(endDate.value+"T"+endTime.value+"+09:00")];
  const update=()=>{
@@ -2284,15 +2322,46 @@ function roomForm(options={}){
    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>86400000)throw Error("사용 시간은 최대 24시간이며, 종료가 시작보다 늦어야 해요.");
    if(end<=Date.now()||(!roomManager()&&start<Date.now()-300000))throw Error("지난 시간에는 신청할 수 없어요.");
    await attachments.ready;
-   if(!savedId){const {data,error}=await db.rpc("portal_room_create_exclusive",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(start).toISOString(),p_end:new Date(end).toISOString(),p_exclusive:exclusive.checked});
-   if(error)throw error;savedId=data;}
-   await attachments.save(savedId);
-   roomDay=seoulDay(new Date(start));roomBoardTab=roomManager()?"recent":"mine";roomBoardPage=1;
-   closeModal();await loadData();page="room";render();toast(roomManager()?"예약을 등록했어요.":"신청했어요. 처리 결과는 알림으로 알려드려요.");
-  }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
+   if(roomManager()&&repeat.checked){
+    const span=(Date.parse(repeatEnd.value)-Date.parse(startDate.value))/86400000,days=repeatDays();
+    if(!Number.isFinite(span)||span<0||span>366||!days.length)throw Error("반복 요일과 종료 날짜를 확인해 주세요. 최대 1년까지 등록할 수 있어요.");
+    const occurrences=days.map(day=>{const a=Date.parse(day+"T"+startTime.value+"+09:00");return {day,start:a,end:a+(end-start)};});
+    if(occurrences.some(o=>o.end<=Date.now()))throw Error("이미 지난 시간은 반복 등록할 수 없어요.");
+    // Check each week before creating anything. The server also checks each reservation.
+    const weeks=[...new Set(occurrences.filter(o=>!created.has(o.day)).map(o=>sundayOf(o.day)))];
+    const schedule=[];
+    for(let i=0;i<weeks.length;i+=6){
+     const results=await Promise.all(weeks.slice(i,i+6).map(day=>db.rpc("portal_room_overview",{p_day:day})));
+     for(const r of results){if(r.error)throw r.error;schedule.push(...(r.data?.schedule||[]));}
+    }
+    const conflicts=occurrences.filter(o=>!created.has(o.day)&&roomOverlap(o.start,o.end,schedule));
+    if(conflicts.length)throw Error("이미 확정된 예약과 겹쳐요 · "+conflicts.map(o=>o.day).join(", "));
+    for(const o of occurrences){
+     if(!created.has(o.day)){
+      const {data,error}=await db.rpc("portal_room_create_exclusive",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(o.start).toISOString(),p_end:new Date(o.end).toISOString(),p_exclusive:exclusive.checked});
+      if(error)throw error;created.set(o.day,data);
+     }
+     if(!attached.has(o.day)){await attachments.save(created.get(o.day),{keepDraft:true});attached.add(o.day);}
+    }
+    roomDay=occurrences[0].day;roomBoardTab="recent";roomBoardPage=1;
+    closeModal();await loadData();page="room";render();toast(occurrences.length+"회 반복 예약을 등록했어요.");
+   }else{
+    if(!savedId){const {data,error}=await db.rpc("portal_room_create_exclusive",{p_title:title.value.trim(),p_purpose:purpose.value,p_note:note.value.trim(),p_start:new Date(start).toISOString(),p_end:new Date(end).toISOString(),p_exclusive:exclusive.checked});
+    if(error)throw error;savedId=data;}
+    await attachments.save(savedId);
+    roomDay=seoulDay(new Date(start));roomBoardTab=roomManager()?"recent":"mine";roomBoardPage=1;
+    closeModal();await loadData();page="room";render();toast(roomManager()?"예약을 등록했어요.":"신청했어요. 처리 결과는 알림으로 알려드려요.");
+   }
+  }catch(e){
+   err.textContent=(created.size?created.size+"회는 이미 등록됐어요. 같은 내용으로 다시 저장하면 남은 회차를 이어서 등록해요. ":"")+errorText(e);
+   if(created.size){for(const control of form.querySelectorAll("input,select,textarea,button,[contenteditable=true]")){
+    if(control===save||control.textContent==="닫기"||control.matches("[type=file]"))continue;
+    control.disabled=true;if(control.isContentEditable)control.contentEditable="false";
+   }}
+  }finally{save.disabled=false;}
  }},el("p",{class:"meta"},roomManager()?"위원장·부위원장 등록은 별도 승인 없이 확정됩니다.":"위원장 또는 부위원장이 승인하면 예약이 확정됩니다."),
   field("사용 목적",purpose),field("사용 제목",title),el("div",{class:"room-form-time"},field("사용 날짜",startDate),field("시작 시간",startTime)),
-  el("div",{class:"form"},el("strong",{},"사용 시간"),durationChoices,custom,preview),
+  el("div",{class:"form"},el("strong",{},"사용 시간"),durationChoices,custom,preview),repeatField,
   exclusiveField,el("details",{class:"room-extra"},el("summary",{},"추가 안내·첨부 · 선택"),field("상세 내용 · 선택 사항",note),attachments.node),err,save,btn("닫기",closeModal));
  update();dialog(roomManager()?"위원회실 빠른 등록":"위원회실 사용 신청",form);
 }
