@@ -551,7 +551,7 @@ function home(main){
  const date=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",weekday:"long"}).format(new Date());
  main.append(el("section",{class:"welcome"},el("div",{class:"welcome-copy"},el("div",{class:"eyebrow"},"EFWORK · "+date),el("h1",{},me.name+" 위원님, 안녕하세요"),el("p",{},"오늘의 일정과 우리 팀의 업무를 확인하세요."),el("div",{class:"actions"},btn("공지사항",()=>go("notices"),"btn primary"),btn("↻ 새로고침",refresh,"btn soft"))),el("div",{class:"welcome-art"},art("hero"))));
  const dashboardInfo=el("div",{class:"dashboard-info"},el("p",{class:"meta"},"D-day를 불러오는 중이에요."));
- main.append(dashboardInfo);run(()=>loadDashboardInfo(dashboardInfo));
+ main.append(roomPresencePanel(true),dashboardInfo);run(()=>loadDashboardInfo(dashboardInfo));
  const stats=[["캘린더","calendar","전체 일정과 팀별 캘린더","calendar"],["팀별 업무","task","담당 업무와 진행 상황","task"],["팀공간","space","개인 체크리스트와 팀 담벼락","space"],["협업 요청","request","제작 요청과 협업 진행","request"],["회의 일정","meeting","참석 여부와 주간회의일정","meeting"],["위원회실 예약","room","신청·승인 및 시간별 사용 현황","room"],["출석","attendance","전체·팀 회의 4자리 출석 인증","attendance"],["조직도·비상연락망","organization","위원회 구성과 비상 연락처","organization"]];
  if(isAdmin())stats.push(["위원 관리","accounts","위원 계정과 권한 관리","accounts"]);
  main.append(el("section",{class:"section dashboard-shortcuts"},el("div",{class:"row between sectionhead"},el("h2",{},"업무 바로가기")),el("div",{class:"shortcut-grid"},...stats.map(([label,id,desc,target])=>
@@ -2156,19 +2156,19 @@ function roomOpenForm(){
  const defaultStart=day===today()?Math.ceil(Date.now()/1800000)*1800000:dayStart(day)+9*3600000;
  roomForm({start:defaultStart,end:defaultStart+3600000});
 }
-function roomPresencePanel(){
- const panel=el("section",{class:"room-presence","aria-label":"위원회실 현재 이용자"});
+function roomPresencePanel(compact=false){
+ const panel=el("section",{class:"room-presence"+(compact?" dashboard-room-presence":""),"aria-label":"위원회실 현재 이용자"});
  let people=null,busy=false,failed=false;
  const draw=()=>{
   const mine=people?.some(p=>p.is_mine)||false;
   const status=el("div",{class:"room-presence-status","aria-live":"polite"},
-   el("strong",{},"지금 사용 중"),
-   el("span",{class:"room-presence-names"},failed?"현황을 불러오지 못했어요.":people===null?"확인 중…":people.length?people.map(p=>p.name+(p.is_mine?"(나)":"")).join(" · "):"현재 체크인한 위원이 없어요."));
-  const toggle=btn(mine?"사용 종료":"사용중",()=>change(!mine),"btn small "+(mine?"":"primary"));
-  toggle.disabled=busy||people===null||failed;
+   el("strong",{},compact?"위원회실":"지금 사용 중"),
+   el("span",{class:"room-presence-names"},failed?"현황 확인 실패":people===null?"확인 중…":compact?people.length+"명 사용 중":people.length?people.map(p=>p.name+(p.is_mine?"(나)":"")).join(" · "):"현재 체크인한 위원이 없어요."));
+  const toggle=btn(failed&&compact?"다시 시도":mine?"사용 종료":"사용중",()=>failed&&compact?load():change(!mine),"btn small "+(mine?"":"primary"));
+  toggle.disabled=busy||(!failed&&people===null)||(failed&&!compact);
   const refresh=btn("↻",()=>load(),"btn small room-presence-refresh");
   refresh.setAttribute("aria-label","현재 이용자 새로고침");refresh.disabled=busy;
-  panel.replaceChildren(status,el("div",{class:"room-presence-actions"},toggle,refresh));
+  panel.replaceChildren(status,el("div",{class:"room-presence-actions"},toggle,compact?null:refresh));
  };
  const load=async()=>{
   if(busy)return;busy=true;draw();

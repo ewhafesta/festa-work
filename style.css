@@ -932,3 +932,9 @@ html,body{touch-action:manipulation}
  .room-date-nav{gap:6px}
  .room-date-nav .room-date-picker{padding:8px 4px;min-height:40px}
 }
+
+.dashboard-room-presence{width:100%;box-sizing:border-box;margin:10px 0 0;padding:9px 14px;border-color:#aacbb3;background:#eaf5ec;border-radius:13px}
+.dashboard-room-presence .room-presence-status{display:flex;flex-direction:row;align-items:baseline;gap:4px 10px;flex-wrap:wrap}
+.dashboard-room-presence .room-presence-status strong{font-size:1.05rem}
+.dashboard-room-presence .room-presence-actions .btn{white-space:nowrap}
+@media(max-width:600px){.dashboard-room-presence{padding:8px 10px}.dashboard-room-presence .room-presence-status{gap:2px 7px}}

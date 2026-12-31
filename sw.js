@@ -1,7 +1,7 @@
 "use strict";
-const CACHE = "efwork-shell-v65";
+const CACHE = "efwork-shell-v66";
 const SDK = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js";
-const shell = ["./","./index.html","./style.css?v=55","./app.js?v=63","./rich-text.js?v=1","./notice-fonts.css?v=1","./artwork.svg?v=17","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png","./campus-map.svg?v=2","./campus-buildings.json?v=2"];
+const shell = ["./","./index.html","./style.css?v=56","./app.js?v=64","./rich-text.js?v=1","./notice-fonts.css?v=1","./artwork.svg?v=17","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png","./apple-touch-icon.png","./campus-map.svg?v=2","./campus-buildings.json?v=2"];
 const urls = new Set(shell.map(p=>new URL(p,self.location.href).href));
 self.addEventListener("install",event=>{
  event.waitUntil((async()=>{
