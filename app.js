@@ -2248,7 +2248,7 @@ function drawRoomSchedule(schedule,data){
    const dayClass=i===0?" sun":i===6?" sat":"";
    return el("button",{type:"button",class:"room-weekday"+dayClass+(key===selectedDay?" selected":"")+(key===today()?" today":""),"aria-pressed":String(key===selectedDay),"aria-label":dayLabel(key)+" · 확정 "+slots.length+"건",onclick:()=>setDay(key)},
     el("span",{class:"room-weeklabel"},["일","월","화","수","목","금","토"][i]),el("strong",{},Number(key.slice(5,7))+"/"+Number(key.slice(8,10))),
-    el("span",{class:"room-weekcount"},slots.length?slots.length+"건":"비어있음"),
+    el("span",{class:"room-weekcount"},slots.length+"건"),
     el("span",{class:"room-mini-meter"},el("i",{style:{width:Math.min(100,minutes/1440*100)+"%"}})));
   }));
  const intervalBar=el("div",{class:"room-day-bar","aria-label":"24시간 사용 현황"},...rows.map(s=>
@@ -2302,7 +2302,7 @@ function roomForm(options={}){
  const weekChecks=weekdayNames.map((_,i)=>input("checkbox","",{checked:i===weekdayOf(initialStart.slice(0,10))}));
  const repeatInfo=el("p",{class:"meta",role:"status"});
  const repeatOptions=el("div",{class:"room-repeat-options"},
-  el("div",{class:"room-weekdays"},...weekChecks.map((c,i)=>el("label",{class:"room-weekday"},c,weekdayNames[i]))),
+  el("div",{class:"room-weekdays"},...weekChecks.map((c,i)=>el("label",{class:"room-repeat-day"},c,weekdayNames[i]))),
   field("반복 종료 날짜 · 해당 날짜 포함",repeatEnd),repeatInfo);
  const repeatField=roomManager()?el("section",{class:"room-repeat"},el("label",{class:"checkfield"},repeat,"매주 반복 등록"),repeatOptions):null;
  let customWeekdays=false;
