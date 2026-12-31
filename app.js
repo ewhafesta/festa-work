@@ -1233,7 +1233,7 @@ async function festivalInfoPage(main){
  main.append(el("nav",{class:"festival-event-tabs","aria-label":"축제 선택"},...festivalTypes.map(([id,label])=>btn(label,()=>{festivalType=id;festivalManualId=null;render();},"scope-button "+(festivalType===id?"selected":"")))));
  main.append(el("nav",{class:"festival-tabs","aria-label":"축제 정보 분류"},...festivalCategories.map(([id,label])=>btn(label,()=>festivalGo(id),"scope-button "+(category===id?"selected":"")))));
  main.append(el("div",{class:"festival-intro"},el("h2",{},festivalCategoryName(category)),el("p",{class:"meta"},festivalHints[category])));
- const list=el("div",{class:"festival-info-list"+(category==="program"?" festival-program-grid":"")});main.append(list);
+ const list=el("div",{class:"festival-info-list"+(category==="program"?" festival-program-grid":["manual","rain"].includes(category)?" festival-manual-grid":"")});main.append(list);
  if(category==="staff"||category==="shifts"){await festivalStaffList(list,category);return;}
  if(category==="map"){await festivalCampusMap(list);return;}
  if(category==="timetable"){

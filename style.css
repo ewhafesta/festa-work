@@ -858,3 +858,19 @@ dialog{scroll-padding-top:64px;overscroll-behavior:contain}
 .staff-time-section p,.staff-program-time{margin:0}
 .staff-time-tools{display:flex;flex-wrap:wrap;gap:7px}
 .staff-time-tools .btn{font-size:.8rem;padding:7px 10px}
+
+/* Two cards per row for field manuals and rain response plans. */
+.festival-manual-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.festival-manual-grid .festival-info-card{overflow-wrap:anywhere;align-content:start}
+.festival-manual-grid .festival-info-card>*{min-width:0}
+.festival-manual-grid .festival-expand{min-width:0}
+.festival-manual-grid .btn{white-space:normal}
+@media(max-width:760px){
+ .festival-manual-grid{gap:8px}
+ .festival-manual-grid .festival-info-card{padding:10px;border-radius:15px;gap:9px}
+ .festival-manual-grid .festival-info-card h2{font-size:1.05rem}
+ .festival-manual-grid .festival-info-card .actions{gap:4px}
+ .festival-manual-grid .btn{font-size:.75rem;padding:5px 8px;min-height:32px}
+ .festival-manual-grid .festival-expand{padding:8px}
+ .festival-manual-grid .festival-meta-row{gap:4px}
+}
