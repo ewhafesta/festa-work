@@ -436,7 +436,7 @@ async function loadDashboardInfo(node){
   return days===0?"D-DAY":days>0?"D-"+days:"D+"+(-days);
  };
  const banners=rows.map(row=>el("section",{class:"dday-banner"},
-  el("div",{},el("div",{class:"eyebrow"},"FESTIVAL COUNTDOWN"),el("h2",{},row.title),el("p",{class:"meta"},row.target_date)),
+  el("div",{class:"dday-label"},el("h2",{},row.title),el("p",{class:"meta"},row.target_date)),
   el("strong",{class:"dday-number"},countdown(row)),
   canSetDday()?el("div",{class:"actions"},btn("수정",()=>ddayForm(row),"btn small"),btn("삭제",()=>run(()=>deleteDday(row)),"btn small danger")):null));
  if(!rows.length)banners.push(el("section",{class:"dday-banner"},el("div",{},el("h2",{},"축제 D-day"),el("p",{class:"meta"},"아직 목표일이 설정되지 않았어요.")),el("strong",{class:"dday-number"},"D-?")));
@@ -2015,7 +2015,7 @@ async function relatedRows(table,column,ids,order){
 function meetings(main){
  if(!meetingWeek)meetingWeek=sundayOf(today());
  header(main,"회의 일정","참석 가능 시간을 모으고 확정된 회의를 주간회의일정에서 확인하세요.",
-  [btn("+ 회의 등록",()=>editForm(null,"meeting"),"btn primary")]);
+  [btn("빠른 등록",()=>editForm(null,"meeting","",false,true),"btn"),btn("+ 회의 등록",()=>editForm(null,"meeting"),"btn primary")]);
  const pending=records.filter(r=>r.kind==="meeting"&&r.status==="todo"&&showMeeting(r)).sort((a,b)=>a.start_at.localeCompare(b.start_at));
  const board=el("div",{class:"pending-board"});
  main.append(el("section",{class:"panel section"},el("div",{class:"row between sectionhead"},
@@ -2399,7 +2399,8 @@ function calendar(main){
   picker.addEventListener("toggle",()=>{calendarTeamPickerOpen=picker.open;});main.append(picker);
  }
 }
-function editForm(r=null,kind="task",day="",leadership=false){
+function editForm(r=null,kind="task",day="",leadership=false,quick=false){
+ if(quick)day=today();
  const leadTask=kind==="task"&&(r?isLeadershipTask(r):leadership);if(leadTask&&!leadershipTaskRole(me)){toast("팀장단 전용 업무예요.");return;}
  if(r?.is_cardnews){run(()=>cnDetails(r.id));return;}
  if(kind==="room"){if(r)run(()=>roomDetails(r.id));else roomOpenForm();return;}
@@ -2548,58 +2549,35 @@ function editForm(r=null,kind="task",day="",leadership=false){
   const values=Array.isArray(r?.[plural])&&r[plural].length?r[plural]:[r?.[single]];
   return values.filter(v=>typeof v==="string"&&v.trim()&&v.trim().toLowerCase()!=="null").map(v=>v.trim());
  };
- const assets=targetOnly?null:assetEditor("record",r?.id,existingLinks("resource_links","resource_url"));
+ const assets=targetOnly||quick?null:assetEditor("record",r?.id,existingLinks("resource_links","resource_url"));
  const results=linkEditor("결과물 링크 · 선택",existingLinks("result_links","result_url"));
- const templatePanel=el("details",{class:"meeting-template-panel"},el("summary",{},"정기회의 정보 저장·불러오기"));
- if(kind==="meeting"){
-  const templateSelect=select([["","저장한 정기회의 선택"]],"");
-  const templateName=input("text",r?.title||"",{maxLength:80,placeholder:"예: 운영기획팀 주간회의"});
-  const templateDate=input("date",day||today(),{required:true});
-  const note=el("p",{class:"meta",role:"status"});
-  let templates=[];
-  const loadTemplates=async()=>{
-   const {data,error}=await db.from("portal_meeting_templates").select("id,name,payload").order("created_at",{ascending:false});
-   if(error)throw error;templates=data||[];
-   templateSelect.replaceChildren(el("option",{value:""},"저장한 정기회의 선택"),...templates.map(t=>el("option",{value:t.id},t.name)));
-  };
-  const templateAction=fn=>async()=>{note.textContent="";try{await fn();}catch(e){note.textContent=errorText(e);}};
-  const saveTemplate=btn("현재 정보 저장",templateAction(async()=>{
-   const name=templateName.value.trim();if(!name)throw Error("정기회의 이름을 적어 주세요.");
-   const a=Date.parse(start.value+"+09:00"),b=Date.parse(end.value+"+09:00");
-   const duration=Number.isFinite(a)&&Number.isFinite(b)&&b>a?Math.round((b-a)/60000):60;
-   const payload={title:title.value.trim(),description:desc.value,location:loc.value.trim(),meeting_type:meetingType.value,
-    calendar_scope:scope.value,team_ids:[...tagChecks].filter(([,c])=>c.checked).map(([id])=>id),
-    member_ids:[...meetingMemberChecks].filter(([,c])=>c.checked).map(([id])=>id),
-    time:start.value?.slice(11,16)||"09:00",duration:Math.min(1440,Math.max(1,duration)),
-    color:customColor.checked?color.value:null};
-   const {data,error}=await db.from("portal_meeting_templates").insert({name,payload}).select("id").single();
-   if(error)throw error;await loadTemplates();templateSelect.value=data.id;note.textContent="정기회의 정보를 저장했어요.";
-  }),"btn small");
-  const apply=btn("선택한 정보 불러오기",templateAction(async()=>{
-   const t=templates.find(x=>x.id===templateSelect.value);if(!t)throw Error("정기회의를 선택해 주세요.");
-   if(!templateDate.value)throw Error("회의 날짜를 선택해 주세요.");
-   const v=t.payload||{};
-   title.value=String(v.title||"");desc.value=String(v.description||"");loc.value=String(v.location||"");
-   if([...meetingType.options].some(o=>o.value===v.meeting_type)){meetingType.value=v.meeting_type;meetingType.dispatchEvent(new Event("change"));}
-   if([...scope.options].some(o=>o.value===v.calendar_scope)){scope.value=v.calendar_scope;scope.dispatchEvent(new Event("change"));}
-   if(Array.isArray(v.team_ids)){for(const [id,c] of tagChecks)c.checked=v.team_ids.includes(id);tagsChanged=true;drawMeetingMembers();}
-   if(Array.isArray(v.member_ids))for(const [id,c] of meetingMemberChecks)c.checked=v.member_ids.includes(id);
-   const time=/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time||"")?v.time:"09:00";
-   start.value=templateDate.value+"T"+time;
-   end.value=localInput(new Date(Date.parse(start.value+"+09:00")+Math.min(1440,Math.max(1,Number(v.duration)||60))*60000));
-   customColor.checked=!!v.color;color.disabled=!customColor.checked;if(v.color)color.value=v.color;
-   note.textContent="회의 정보를 불러왔어요. 날짜와 내용을 확인한 뒤 저장해 주세요.";
-  }),"btn small primary");
-  const removeTemplate=btn("저장본 삭제",templateAction(async()=>{
-   if(!templateSelect.value)throw Error("삭제할 저장본을 선택해 주세요.");
-   if(!window.confirm("선택한 정기회의 저장본을 삭제할까요? 기존 회의 일정은 유지돼요."))return;
-   const {error}=await db.from("portal_meeting_templates").delete().eq("id",templateSelect.value);if(error)throw error;
-   await loadTemplates();note.textContent="저장본을 삭제했어요.";
-  }),"btn small");
-  templatePanel.append(el("p",{class:"meta"},"제목·내용·장소·대상·시간을 내 계정에 저장해 다시 쓸 수 있어요. 불러와도 회의가 자동 등록되지는 않아요."),
-   field("저장한 정기회의",templateSelect),field("이번 회의 날짜",templateDate),el("div",{class:"actions"},apply,removeTemplate),
-   field("저장본 이름",templateName),saveTemplate,note);
-  templatePanel.addEventListener("toggle",()=>{if(templatePanel.open)templateAction(loadTemplates)();});
+ // Weekly meetings are created as individual records through the normal meeting permissions.
+ const repeatEnd=input("date",addDays(today(),28),{required:quick});
+ const repeatPreview=el("p",{class:"meta",role:"status"});
+ const repeatDates=()=>{
+  const first=start.value.slice(0,10),last=repeatEnd.value;
+  if(!first||!last||last<first)return [];
+  const dates=[];
+  for(let d=first;d<=last&&dates.length<=104;d=addDays(d,7))dates.push(d);
+  return dates;
+ };
+ const updateRepeat=()=>{
+  const dates=repeatDates();
+  repeatPreview.textContent=!dates.length?"첫 회의 날짜 이후로 종료 날짜를 선택해 주세요.":dates.length>104?"한 번에 최대 104주까지 등록할 수 있어요.":dates.length+"회 · "+dayLabel(dates[0])+" ~ "+dayLabel(dates.at(-1));
+ };
+ const repeatFields=el("div",{class:"form"},el("p",{class:"meta"},"첫 회의의 요일과 시간을 기준으로 매주 같은 시간에 확정 회의를 등록해요."),
+  field("마지막 반복 날짜 · 해당 날짜 포함",repeatEnd),repeatPreview);
+ if(quick){
+  status.value="doing";
+  start.addEventListener("change",()=>{
+   if(start.value&&(!end.value||end.value<=start.value||end.value.slice(0,10)!==start.value.slice(0,10))){
+    const next=new Date(Date.parse(start.value+"+09:00")+3600000);
+    if(Number.isFinite(next.getTime()))end.value=localInput(next);
+   }
+   updateRepeat();
+  });
+  repeatEnd.addEventListener("change",updateRepeat);
+  updateRepeat();
  }
  const err=el("p",{class:"error",role:"alert"});
  const save=el("button",{type:"submit",class:"btn primary"},"저장");
@@ -2634,22 +2612,36 @@ function editForm(r=null,kind="task",day="",leadership=false){
    if(timed)data.calendar_color=customColor.checked?color.value:null;
    if(kind==="meeting"&&r?.confirmed_slot_id&&(status.value==="todo"||iso(start.value)!==new Date(r.start_at).toISOString()||iso(end.value)!==new Date(r.end_at).toISOString()))data.confirmed_slot_id=null;
    if(!data.title&&!targetOnly)throw Error("제목을 입력해 주세요.");
-   const result=savedId?await db.from("portal_records").update(data).eq("id",savedId).select("id").single():await db.from("portal_records").insert(data).select("id").single();
-   if(result.error)throw result.error;savedId=result.data.id;
-   if(assets)await assets.save(savedId);
-   closeModal();await loadData();render();toast("저장했어요.");
+   if(quick){
+    const dates=repeatDates();
+    if(!dates.length||dates.length>104)throw Error("반복 종료 날짜를 확인해 주세요.");
+    const first=start.value.slice(0,10),base=Date.parse(data.start_at),finish=Date.parse(data.end_at);
+    const rows=dates.map(d=>{
+     const offset=(Date.parse(d+"T00:00:00Z")-Date.parse(first+"T00:00:00Z"));
+     return {...data,start_at:new Date(base+offset).toISOString(),end_at:new Date(finish+offset).toISOString(),status:"doing"};
+    });
+    const result=await db.from("portal_records").insert(rows).select("id");
+    if(result.error)throw result.error;
+    meetingWeek=sundayOf(first);meetingSelectedDay=first;
+    closeModal();await loadData();render();toast(rows.length+"회 회의를 등록했어요.");
+   }else{
+    const result=savedId?await db.from("portal_records").update(data).eq("id",savedId).select("id").single():await db.from("portal_records").insert(data).select("id").single();
+    if(result.error)throw result.error;savedId=result.data.id;
+    if(assets)await assets.save(savedId);
+    closeModal();await loadData();render();toast("저장했어요.");
+   }
   }catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}
- }},kind==="meeting"?templatePanel:null,field("제목",title),field("내용",desc),leadTask?field("담당 위원 · 위원장/부위원장/팀장",leadAssignee):field("담당 팀",teamSel),
+ }},quick?repeatFields:null,field("제목",title),field("내용",desc),leadTask?field("담당 위원 · 위원장/부위원장/팀장",leadAssignee):field("담당 팀",teamSel),
  kind==="meeting"?field("회의 구분",meetingType):null,
  timed?field("표시할 캘린더",scope):null,kind==="meeting"?tagField:null,kind==="meeting"?meetingMembers:null,kind==="schedule"?scheduleMembers:null,timed?colorField:null,
  kind==="request"?field("요청받을 팀",target):null,
- timed?el("div",{class:"formrow"},field("시작 · 한국 시간",start),field("종료 · 한국 시간",end)):null,
+ timed?el("div",{class:"formrow"},field(quick?"첫 회의 시작 · 한국 시간":"시작 · 한국 시간",start),field(quick?"첫 회의 종료 · 한국 시간":"종료 · 한국 시간",end)):null,
  timed?field("장소",loc):null,
  kind==="task"?memberTags:null,
  kind==="request"?el("p",{class:"meta"},"요청받을 팀 전체에 알림이 가고, 위원이 수락하거나 팀장·부팀장이 담당자를 배정해요."):null,
  workflow?dueControl:null,workflow?field("우선순위",priority):null,
- field("상태",status),assets?.node||null,workflow?results.node:null,err,save);
- dialog((r?"수정 · ":"등록 · ")+(leadTask?"팀장단 업무":kinds[kind]),form);
+ quick?null:field("상태",status),assets?.node||null,workflow?results.node:null,err,save);
+ dialog(quick?"정기회의 빠른 등록":(r?"수정 · ":"등록 · ")+(leadTask?"팀장단 업무":kinds[kind]),form);
 }
 function requestTeamMember(memberTeam,target){
  return !!target&&(memberTeam===target||teams.some(t=>t.id===memberTeam&&t.parent_id===target));
