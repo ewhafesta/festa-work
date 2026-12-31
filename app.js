@@ -2162,7 +2162,7 @@ function roomPage(main){
   [btn(roomManager()?"+ 빠른 등록":"+ 위원회실 사용 신청",roomOpenForm,"btn primary")]);
  const board=el("section",{class:"panel section room-panel"},el("h2",{},"예약 신청 게시판"),el("p",{class:"meta"},"신청 현황을 불러오는 중이에요."));
  const schedule=el("section",{class:"panel section room-panel"},el("h2",{},"시간별 사용 현황"),el("p",{class:"meta"},"확정된 예약을 불러오는 중이에요."));
- main.append(board,schedule);
+ main.append(schedule,board);
  const requestedDay=roomDay;
  run(async()=>{
   try{
@@ -2446,7 +2446,7 @@ function roomDecisionDialog(r,action){
 
 function recordScope(r){return timedKind(r.kind)?(r.calendar_scope||"all"):(r.team_id||"all");}
 function matchesCalendar(r,scope){
- if(r.kind==="room"&&!["doing","done"].includes(r.status))return false;
+ if(r.kind==="room")return false;
  if(scope==="overview")return true;
  const rs=recordScope(r);
  if(r.kind==="meeting"&&scope!=="all"&&scope!=="leaders"&&(r.meeting_team_ids||[]).some(id=>id===scope||teams.find(t=>t.id===scope)?.parent_id===id||(scope==="promotion"&&promotionParts.some(([part])=>part===id))))return true;
@@ -2458,7 +2458,7 @@ function calendarRecordOnDay(r,key){
 }
 function calendar(main){
  const y=month.getFullYear(),m=month.getMonth();
- header(main,"캘린더","전체 일정과 회의, 위원회실 예약을 확인하세요.",canManageCalendar()?[btn("+ 일정 등록",()=>editForm(null,"schedule"),"btn primary")]:[]);
+ header(main,"캘린더","전체 일정과 회의를 확인하세요.",canManageCalendar()?[btn("+ 일정 등록",()=>editForm(null,"schedule"),"btn primary")]:[]);
  const scopeButtons=items=>items.map(([id,label])=>el("button",{type:"button",class:"scope-button "+(calendarScope===id||(id==="promotion"&&promotionParts.some(([key])=>key===calendarScope))?"selected":""),"aria-pressed":String(calendarScope===id),onclick:()=>openCalendarScope(id)},
   el("span",{class:"scope-dot",style:{background:calendarColor(id)}}),label));
  if(!canViewScope(calendarScope)){calendarScope="all";history.replaceState(null,"","#calendar/all");}
