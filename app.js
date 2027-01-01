@@ -1073,14 +1073,19 @@ function committeePollPage(main){
  const panel=el("section",{class:"panel section internal-panel"},el("p",{class:"meta"},"투표를 불러오는 중이에요."));main.append(panel);
  run(async()=>{
   try{
+   const manager=seesAllTeams();
+   if(!manager&&committeePollTab==="trash")committeePollTab="open";
    const all=await internalRpc("portal_committee_poll_list",{p_open_only:false});if(!panel.isConnected)return;
-   const rows=all||[];
+   const rows=all||[],trash=manager&&committeePollTab==="trash"?(await internalRpc("portal_committee_poll_trash")||[]):[];
+   if(!panel.isConnected)return;
    function draw(){
     const active=rows.filter(committeePollIsOpen),closed=rows.filter(p=>!committeePollIsOpen(p));
-    const list=committeePollTab==="open"?active:closed,total=Math.max(1,Math.ceil(list.length/8));
+    const list=committeePollTab==="trash"?trash:committeePollTab==="open"?active:closed,total=Math.max(1,Math.ceil(list.length/8));
     committeePollPageNo=Math.max(1,Math.min(committeePollPageNo,total));
-    panel.replaceChildren(internalTabs([["open","진행 중 ("+active.length+")"],["closed","마감 ("+closed.length+")"]],committeePollTab,k=>{committeePollTab=k;committeePollPageNo=1;draw();}),
-     el("div",{class:"poll-list"},...(list.length?list.slice((committeePollPageNo-1)*8,committeePollPageNo*8).map(committeePollCard):[el("p",{class:"empty"},committeePollTab==="open"?"진행 중인 투표가 없어요.":"마감된 투표가 없어요.") ])));
+    const tabs=[["open","진행 중 ("+active.length+")"],["closed","마감 ("+closed.length+")"],...(manager?[["trash","휴지통"]]:[])];
+    panel.replaceChildren(internalTabs(tabs,committeePollTab,k=>{const refreshTrash=k==="trash"||committeePollTab==="trash";committeePollTab=k;committeePollPageNo=1;if(refreshTrash)render();else draw();}),
+     committeePollTab==="trash"?el("p",{class:"meta"},"위원장·부위원장만 볼 수 있어요. 삭제한 투표와 투표 기록을 복구할 수 있어요."):null,
+     el("div",{class:"poll-list"},...(list.length?list.slice((committeePollPageNo-1)*8,committeePollPageNo*8).map(committeePollTab==="trash"?committeePollTrashCard:committeePollCard):[el("p",{class:"empty"},committeePollTab==="trash"?"삭제된 투표가 없어요.":committeePollTab==="open"?"진행 중인 투표가 없어요.":"마감된 투표가 없어요.") ])));
     if(total>1)panel.append(cnPager(committeePollPageNo,total,n=>{committeePollPageNo=n;draw();}));
    }
    draw();
@@ -1196,7 +1201,7 @@ async function committeePollDetails(id){
     bar(ranked?score/5:votes));
   }));
   const named=p.anonymous===false?el("details",{class:"poll-named-results"},el("summary",{},"실명 투표 내역 ("+total+"명)"),...(p.named_ballots||[]).map(b=>el("div",{class:"poll-named-ballot"},el("strong",{},b.name),el("span",{},(b.choices||[]).map((n,i)=>(mode==="ranked"?(i+1)+"순위: ":"")+(opts.find(o=>o.option_no===n)?.label||"선택지")).join(" · "))))):null;
-  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},(mode==="multiple"?"복수 선택은 참여자 수 기준으로 집계하여 합계가 100%를 넘을 수 있어요. ":mode==="ranked"?(rankCount===3?"1순위 5점 · 2순위 3점 · 3순위 1점":"1순위 5점 · 2순위 3점")+"을 합산한 최종 결과예요. 동점은 같은 순위로 표시해요. ":"")+(p.anonymous===false?"실명 투표 내역은 위원들에게 공개돼요.":"개별 위원의 선택 내용은 공개하지 않아요.")),named,committeePollComments(p),btn("닫기",closeModal)),true);return;
+  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},(mode==="multiple"?"복수 선택은 참여자 수 기준으로 집계하여 합계가 100%를 넘을 수 있어요. ":mode==="ranked"?(rankCount===3?"1순위 5점 · 2순위 3점 · 3순위 1점":"1순위 5점 · 2순위 3점")+"을 합산한 최종 결과예요. 동점은 같은 순위로 표시해요. ":"")+(p.anonymous===false?"실명 투표 내역은 위원들에게 공개돼요.":"개별 위원의 선택 내용은 공개하지 않아요.")),named,committeePollComments(p),committeePollDeleteButton(p),btn("닫기",closeModal)),true);return;
  }
  const controls=[];
  let selection;
@@ -1226,7 +1231,37 @@ async function committeePollDetails(id){
    await internalRpc("portal_committee_poll_vote_v2",{p_id:p.id,p_choices:selected});closeModal();render();await committeePollDetails(p.id);toast("투표를 저장했어요.");
   }catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
  }},mine.length?el("p",{class:"meta"},"이미 참여했어요. 마감 전에는 선택을 바꿀 수 있어요."):el("p",{class:"meta"},mode==="ranked"?"서로 다른 선택지로 1~"+rankCount+"순위를 선택해 주세요.":mode==="multiple"?(multiMax?"최대 "+multiMax+"개까지 선택할 수 있어요.":"원하는 선택지를 하나 이상 골라 주세요."):"한 가지 선택지를 골라 주세요."),selection,err,save,el("p",{class:"meta"},"선택지별 득표 결과는 마감 후 공개돼요."));
- dialog("투표 참여",el("div",{class:"form"},intro,form,committeePollComments(p),p.can_manage&&seesAllTeams()?btn("투표 조기 마감",()=>committeePollCloseForm(p),"btn danger"):null,btn("닫기",closeModal)),true);
+ dialog("투표 참여",el("div",{class:"form"},intro,form,committeePollComments(p),p.can_manage&&seesAllTeams()?btn("투표 조기 마감",()=>committeePollCloseForm(p),"btn danger"):null,committeePollDeleteButton(p),btn("닫기",closeModal)),true);
+}
+function committeePollDeleteButton(p){
+ return p.can_manage&&seesAllTeams()?btn("투표 삭제",()=>committeePollDeleteForm(p),"btn danger"):null;
+}
+function committeePollDeleteForm(p){
+ if(!seesAllTeams()||!p.can_manage)return;
+ const err=el("p",{class:"error",role:"alert"}),remove=btn("삭제하기",async()=>{
+  if(remove.disabled)return;remove.disabled=true;err.textContent="";
+  try{
+   await internalRpc("portal_committee_poll_delete",{p_id:p.id});
+   committeePollPageNo=1;closeModal();render();toast("투표를 삭제했어요. 휴지통에서 복구할 수 있어요.");
+  }catch(e){err.textContent=errorText(e);remove.disabled=false;}
+ },"btn danger");
+ dialog("투표 삭제",el("div",{class:"form"},el("strong",{},p.title),el("p",{},"투표와 결과가 위원들의 목록에서 사라지고 더 이상 참여할 수 없어요. 투표 기록과 의견은 휴지통에 보관돼요."),err,remove,btn("취소",()=>run(()=>committeePollDetails(p.id)))),true);
+}
+function committeePollTrashCard(p){
+ return el("article",{class:"internal-notice-item poll-card"},el("div",{class:"internal-title-row"},el("span",{class:"pill cancelled"},"삭제됨"),el("span",{class:"meta"},committeePollDate(p.deleted_at))),
+  el("strong",{},p.title),el("span",{class:"meta"},pollIdentity(p)+" · "+pollModeLabel(p)+" · "+Number(p.participants||0)+"명 참여"),
+  btn("복구",()=>committeePollRestoreForm(p),"btn small"));
+}
+function committeePollRestoreForm(p){
+ if(!seesAllTeams())return;
+ const err=el("p",{class:"error",role:"alert"}),restore=btn("복구하기",async()=>{
+  if(restore.disabled)return;restore.disabled=true;err.textContent="";
+  try{
+   const reopened=await internalRpc("portal_committee_poll_restore",{p_id:p.id});
+   committeePollTab=reopened===true?"open":"closed";committeePollPageNo=1;closeModal();render();toast("투표를 복구했어요.");
+  }catch(e){err.textContent=errorText(e);restore.disabled=false;}
+ },"btn primary");
+ dialog("투표 복구",el("div",{class:"form"},el("strong",{},p.title),el("p",{},"투표, 참여 기록과 의견이 복구돼요. 종료되지 않았고 마감 시간이 남았다면 진행 중인 투표로 다시 표시돼요."),err,restore,btn("취소",closeModal)),true);
 }
 function committeePollCloseForm(p){
  if(!seesAllTeams()||!p.can_manage||!p.open)return;
