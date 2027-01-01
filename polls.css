@@ -1,0 +1,28 @@
+/* EFWork committee poll list, ballot and dashboard announcement. */
+.poll-home-strip{margin:0 0 10px;min-width:0}
+.poll-home-strip[hidden]{display:none!important}
+.poll-home-link{appearance:none;display:flex;align-items:center;gap:9px;width:100%;min-height:38px;padding:7px 12px;border:1px solid rgba(44,99,75,.24);border-radius:9px;background:rgba(186,222,201,.20);color:#174f40;text-align:left;cursor:pointer;line-height:1.35;font:inherit;font-size:.83rem}
+.poll-home-link>.ui-icon{width:16px;height:16px;flex:0 0 16px}
+.poll-home-title{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.poll-home-more{flex:none;font-size:.72rem;color:#456c5c;white-space:nowrap}
+.poll-home-link:hover,.poll-home-link:focus-visible{background:rgba(186,222,201,.36)}
+.poll-list{display:grid;gap:9px;margin:10px 0}
+.poll-card{width:100%;min-width:0;text-align:left;display:grid;gap:6px}
+.poll-card strong{overflow-wrap:anywhere}
+.poll-options{display:grid;gap:8px}
+.poll-choice{display:flex;align-items:center;gap:10px;min-height:46px;padding:12px 14px;border:1px solid #d6ded8;background:#fff;border-radius:10px;cursor:pointer;overflow-wrap:anywhere}
+.poll-choice:has(input:checked){background:#f0f8f2;border-color:#34745a}
+.poll-choice input[type=radio]{width:18px;height:18px;flex:none;accent-color:#174f40;margin:0}
+.poll-choice span{flex:1;min-width:0}
+.poll-description{white-space:pre-wrap;overflow-wrap:anywhere}
+.poll-result{display:grid;gap:7px;padding:10px 0}
+.poll-result-label{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.poll-result-label strong{min-width:0;overflow-wrap:anywhere}
+.poll-result-label small{white-space:nowrap;flex:none}
+.poll-result-track{display:block;height:9px;background:#e7eee9;border-radius:8px;overflow:hidden}
+.poll-result-track span{height:100%;background:#438361;display:block;border-radius:8px}
+.poll-editor-row{display:flex;align-items:center;gap:8px;min-width:0}
+.poll-editor-row .field{flex:1;min-width:0}
+.poll-editor-row .btn{flex:none;align-self:flex-end;margin-bottom:1px}
+.poll-label-count{margin:0}
+@media(max-width:480px){.poll-home-link{padding:7px 9px;gap:7px;font-size:.78rem}.poll-home-more{font-size:.69rem}.poll-choice{padding:10px}.poll-editor-row{gap:6px}}
