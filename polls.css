@@ -52,3 +52,5 @@
 .poll-named-ballot:last-child{border:0}
 @media(max-width:420px){.poll-editor-option{padding:9px}.poll-option-photo{max-height:220px}.poll-rank-option .poll-option-photo{max-height:120px}}
 .poll-choice input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:#174f40;margin:0}
+
+.poll-score{flex:none;color:#176548;font-variant-numeric:tabular-nums;font-size:1rem}.poll-choice:has(input:disabled:not(:checked)){opacity:.62;cursor:not-allowed}

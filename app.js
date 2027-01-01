@@ -1066,7 +1066,7 @@ function committeePollCard(p){
  const open=committeePollIsOpen(p),voted=p.my_option!=null;
  return el("button",{type:"button",class:"internal-notice-item poll-card",onclick:()=>run(()=>committeePollDetails(p.id))},
   el("div",{class:"internal-title-row"},el("div",{class:"row"},el("span",{class:"pill "+(open?"doing":"cancelled")},open?"진행 중":"마감"),voted?el("span",{class:"pill done"},"참여 완료"):null),el("span",{class:"meta"},Number(p.participants||0)+"명 참여 · 의견 "+Number(p.comment_count||0))),
-  el("strong",{},p.title),el("span",{class:"meta"},pollIdentity(p)+" · "+pollModes[pollMode(p)]+" · "+(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
+  el("strong",{},p.title),el("span",{class:"meta"},pollIdentity(p)+" · "+pollModeLabel(p)+" · "+(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
 }
 function committeePollPage(main){
  header(main,"투표함","위원회 안건에 투표하고 마감된 결과를 확인하세요.",seesAllTeams()?[btn("+ 투표 만들기",committeePollForm,"btn primary")]:[]);
@@ -1087,7 +1087,11 @@ function committeePollPage(main){
   }catch(e){if(panel.isConnected)panel.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render(),"btn small"));}
  });
 }
-const pollModes={single:"단일 선택",multiple:"복수 선택",ranked:"1·2순위"};
+const pollModes={single:"단일 선택",multiple:"복수 선택",ranked:"순위 선택"};
+const pollRankCount=p=>Number(p.rank_count)===3?3:2;
+const pollMultiMax=p=>Number(p.multiple_max)>0?Math.trunc(Number(p.multiple_max)):0;
+const pollModeLabel=p=>pollMode(p)==="ranked"?"1~"+pollRankCount(p)+"순위":pollMode(p)==="multiple"&&pollMultiMax(p)?"복수 선택 · 최대 "+pollMultiMax(p)+"개":pollModes[pollMode(p)];
+const pollRankScore=(o,p)=>o.rank_score!=null?Number(o.rank_score):5*Number(o.first_votes||0)+3*Number(o.second_votes||0)+(pollRankCount(p)===3?Number(o.third_votes||0):0);
 const pollMode=p=>p.vote_mode||"single";
 const pollIdentity=p=>p.anonymous!==false?"익명":"실명";
 const pollMyChoices=p=>Array.isArray(p.my_choices)?p.my_choices:p.my_option!=null?[p.my_option]:[];
@@ -1118,18 +1122,21 @@ function committeePollForm(){
  const desc=el("textarea",{maxLength:5000,rows:3,placeholder:"선택 기준이나 참고할 내용을 작성해 주세요."});
  const deadline=input("datetime-local",localInput(new Date(Date.now()+86400000)),{required:true});
  const identity=select([["anonymous","익명 · 선택과 댓글 이름 비공개"],["named","실명 · 이름과 선택 내역 공개"]],"anonymous");
- const mode=select(Object.entries(pollModes),"single");
+ const mode=select([["single","단일 선택"],["multiple","복수 선택"],["ranked2","순위 선택 · 1~2순위"],["ranked3","순위 선택 · 1~3순위"]],"single");
+ const multiLimit=select([["0","제한 없음"],...Array.from({length:9},(_,i)=>[String(i+2),"최대 "+(i+2)+"개"])],"0");
+ const multiField=field("복수 선택 최대 개수",multiLimit);
+ const isRanked=()=>mode.value.startsWith("ranked"),rankCount=()=>mode.value==="ranked3"?3:2,multipleMax=()=>mode.value==="multiple"?Number(multiLimit.value):0,minOptions=()=>isRanked()?rankCount():Math.max(2,multipleMax());
  const options=el("div",{class:"form"}),entries=[];
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"투표 등록");
  const add=btn("+ 선택지 추가",()=>addOption(),"btn small");
- const modeHint=el("p",{class:"meta"});
- const explain=()=>{modeHint.textContent=mode.value==="ranked"?"1순위와 2순위를 서로 다른 선택지로 선택해요. 마감 후 순위별 득표수가 표시돼요.":mode.value==="multiple"?"한 가지 이상, 원하는 만큼 선택할 수 있어요.":"한 가지 선택지만 선택할 수 있어요.";};
- mode.addEventListener("change",explain);explain();
- function update(){entries.forEach((entry,i)=>{entry.label.textContent="선택지 "+(i+1);entry.remove.disabled=entries.length<=2;entry.control.setAttribute("aria-label","선택지 "+(i+1));entry.file.setAttribute("aria-label","선택지 "+(i+1)+" 사진");});add.disabled=entries.length>=10;save.disabled=entries.some(x=>x.pending);}
+ const modeHint=el("p",{class:"meta"}),optionHeading=el("strong",{},"선택지 · 2~10개");
+ const explain=()=>{multiField.hidden=mode.value!=="multiple";multiField.style.display=multiField.hidden?"none":"";modeHint.textContent=isRanked()?"서로 다른 1~"+rankCount()+"순위를 선택해요. "+(rankCount()===3?"1순위 5점 · 2순위 3점 · 3순위 1점":"1순위 5점 · 2순위 3점")+"을 합산해요.":mode.value==="multiple"?(multipleMax()?"한 가지 이상, 최대 "+multipleMax()+"개 선택할 수 있어요.":"한 가지 이상, 원하는 만큼 선택할 수 있어요."):"한 가지 선택지만 선택할 수 있어요.";optionHeading.textContent="선택지 · "+minOptions()+"~10개";while(entries.length<minOptions())addOption();update();};
+ mode.addEventListener("change",explain);multiLimit.addEventListener("change",explain);
+ function update(){entries.forEach((entry,i)=>{entry.label.textContent="선택지 "+(i+1);entry.remove.disabled=entries.length<=minOptions();entry.control.setAttribute("aria-label","선택지 "+(i+1));entry.file.setAttribute("aria-label","선택지 "+(i+1)+" 사진");});add.disabled=entries.length>=10;save.disabled=entries.some(x=>x.pending);}
  function addOption(){
   if(entries.length>=10)return;
   const control=input("text","",{required:true,maxLength:200,placeholder:"선택지를 입력하세요."}),label=el("span"),file=input("file","",{accept:"image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif",class:"poll-photo-input"}),preview=el("div",{class:"poll-photo-preview"}),photoError=el("p",{class:"error",role:"alert"});
-  const remove=btn("선택지 삭제",()=>{if(entries.length<=2)return;entries.splice(entries.indexOf(entry),1);entry.row.remove();update();},"btn small");
+  const remove=btn("선택지 삭제",()=>{if(entries.length<=minOptions())return;entries.splice(entries.indexOf(entry),1);entry.row.remove();update();},"btn small");
   const clear=btn("사진 삭제",()=>{entry.token++;entry.pending=false;entry.image=null;file.value="";preview.replaceChildren();photoError.textContent="";update();},"btn small");
   const showPhoto=()=>{preview.replaceChildren(entry.image?el("img",{src:entry.image,alt:"선택지 사진 미리보기"}):null,entry.image?clear:null);};
   const row=el("div",{class:"poll-editor-option"},el("div",{class:"poll-editor-row"},el("label",{class:"field"},label,control),remove),el("label",{class:"field poll-photo-field"},el("span",{},"사진 첨부 · 선택 사항"),file),preview,photoError);
@@ -1143,21 +1150,21 @@ function committeePollForm(){
   });
   entries.push(entry);options.append(row);update();
  }
- addOption();addOption();
+ explain();
  dialog("새 투표 만들기",el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();err.textContent="";if(entries.some(x=>x.pending))return;save.disabled=true;
   try{
    const labels=entries.map(x=>x.control.value.trim());
-   if(labels.length<2||labels.some(x=>!x)||new Set(labels.map(x=>x.toLowerCase())).size!==labels.length)throw Error("서로 다른 선택지를 2개 이상 입력해 주세요.");
+   if(labels.length<minOptions()||labels.some(x=>!x)||new Set(labels.map(x=>x.toLowerCase())).size!==labels.length)throw Error("서로 다른 선택지를 "+minOptions()+"개 이상 입력해 주세요.");
    if(!title.value.trim())throw Error("투표 제목을 입력해 주세요.");
    const end=iso(deadline.value);if(!end||Date.parse(end)<=Date.now())throw Error("마감 일시는 현재보다 이후여야 해요.");
-   const id=await internalRpc("portal_committee_poll_create_v2",{p_title:title.value.trim(),p_description:desc.value.trim(),p_options:labels,p_closes_at:end,p_mode:mode.value,p_anonymous:identity.value==="anonymous",p_images:entries.map(x=>x.image)});
+   const id=await internalRpc("portal_committee_poll_create_v3",{p_title:title.value.trim(),p_description:desc.value.trim(),p_options:labels,p_closes_at:end,p_mode:isRanked()?"ranked":mode.value,p_rank_count:rankCount(),p_multiple_max:multipleMax(),p_anonymous:identity.value==="anonymous",p_images:entries.map(x=>x.image)});
    committeePollTab="open";committeePollPageNo=1;closeModal();render();toast("투표를 등록했어요.");await committeePollDetails(id);
   }catch(ex){err.textContent=errorText(ex);}finally{update();}
  }},el("p",{class:"meta"},"전체 활성 위원이 참여하고, 마감 전 선택을 변경할 수 있어요. 투표 방식과 익명 여부는 등록 후 변경할 수 없어요."),
  field("투표 제목",title),field("설명 · 선택 사항",desc),field("마감 일시 · 한국 시간",deadline),field("익명 / 실명",identity),
  el("p",{class:"meta"},"익명 투표는 위원에게 개별 투표와 댓글 작성자 이름을 공개하지 않아요. 실명은 댓글 이름과 마감 후 투표 내역이 공개돼요."),
- field("선택 방식",mode),modeHint,el("strong",{},"선택지 · 2~10개"),el("p",{class:"meta"},"선택지마다 사진 한 장을 첨부할 수 있어요. 원본 10MB 이하, 자동 압축."),options,add,err,save,btn("취소",closeModal)),true);
+ field("선택 방식",mode),multiField,modeHint,optionHeading,el("p",{class:"meta"},"선택지마다 사진 한 장을 첨부할 수 있어요. 원본 10MB 이하, 자동 압축."),options,add,err,save,btn("취소",closeModal)),true);
 }
 function committeePollComments(p){
  const comments=p.comments||[],mine=pollMyChoices(p),list=el("div",{class:"poll-comments-list"});
@@ -1176,31 +1183,35 @@ function committeePollComments(p){
 async function committeePollDetails(id){
  const p=await internalRpc("portal_committee_poll_detail",{p_id:id});
  if(page!=="polls"||!me||!p)return;
- const open=committeePollIsOpen(p),total=Number(p.participants||0),mode=pollMode(p),mine=pollMyChoices(p),opts=p.options||[];
+ const open=committeePollIsOpen(p),total=Number(p.participants||0),mode=pollMode(p),rankCount=pollRankCount(p),multiMax=pollMultiMax(p),mine=pollMyChoices(p),opts=p.options||[];
  const intro=el("div",{class:"form"},el("div",{class:"row between"},el("span",{class:"pill "+(open?"doing":"cancelled")},open?"진행 중":"마감"),el("span",{class:"meta"},total+"명 참여")),
-  el("h3",{},p.title),el("div",{class:"row"},el("span",{class:"pill"},pollIdentity(p)),el("span",{class:"pill"},pollModes[mode])),p.description?el("p",{class:"poll-description"},p.description):null,el("p",{class:"meta"},(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
+  el("h3",{},p.title),el("div",{class:"row"},el("span",{class:"pill"},pollIdentity(p)),el("span",{class:"pill"},pollModeLabel(p))),p.description?el("p",{class:"poll-description"},p.description):null,el("p",{class:"meta"},(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
  if(!open){
   const pct=n=>total?100*n/total:0,bar=n=>el("div",{class:"poll-result-track","aria-hidden":"true"},el("span",{style:{width:Math.max(0,Math.min(100,pct(n)))+"%"}}));
-  const options=el("div",{class:"poll-options"},...opts.map(o=>{
-   const votes=Number(o.votes||0),first=Number(o.first_votes||0),second=Number(o.second_votes||0);
-   const own=mine.includes(o.option_no)?mode==="ranked"?" · 내 "+(mine.indexOf(o.option_no)+1)+"순위":" · 내 선택":"";
-   return el("div",{class:"poll-result"},pollOptionPhoto(o),el("div",{class:"poll-result-label"},el("strong",{},o.label,own),mode!=="ranked"?el("small",{class:"meta"},votes+"표 · "+pct(votes).toFixed(1).replace(/\.0$/,"")+"%"):null),
-    mode==="ranked"?el("div",{class:"poll-ranked-tally"},el("small",{},"1순위 "+first+"표"),bar(first),el("small",{},"2순위 "+second+"표"),bar(second)):bar(votes));
+  const ranked=mode==="ranked",sorted=ranked?[...opts].sort((a,b)=>pollRankScore(b,p)-pollRankScore(a,p)||a.option_no-b.option_no):opts;
+  const options=el("div",{class:"poll-options"},...sorted.map(o=>{
+   const votes=Number(o.votes||0),score=ranked?pollRankScore(o,p):0,position=ranked&&total?sorted.findIndex(x=>pollRankScore(x,p)===score)+1:0;
+   const own=mine.includes(o.option_no)?ranked?" · 내 "+(mine.indexOf(o.option_no)+1)+"순위":" · 내 선택":"";
+   return el("div",{class:"poll-result"},pollOptionPhoto(o),el("div",{class:"poll-result-label"},el("strong",{},position?position+"위 · ":"",o.label,own),ranked?el("strong",{class:"poll-score"},score+"점"):el("small",{class:"meta"},votes+"표 · "+pct(votes).toFixed(1).replace(/\.0$/,"")+"%")),
+    bar(ranked?score/5:votes));
   }));
   const named=p.anonymous===false?el("details",{class:"poll-named-results"},el("summary",{},"실명 투표 내역 ("+total+"명)"),...(p.named_ballots||[]).map(b=>el("div",{class:"poll-named-ballot"},el("strong",{},b.name),el("span",{},(b.choices||[]).map((n,i)=>(mode==="ranked"?(i+1)+"순위: ":"")+(opts.find(o=>o.option_no===n)?.label||"선택지")).join(" · "))))):null;
-  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},(mode==="multiple"?"복수 선택은 참여자 수 기준으로 집계하여 합계가 100%를 넘을 수 있어요. ":mode==="ranked"?"순위별로 별도 집계해요. ":"")+(p.anonymous===false?"실명 투표 내역은 위원들에게 공개돼요.":"개별 위원의 선택 내용은 공개하지 않아요.")),named,committeePollComments(p),btn("닫기",closeModal)),true);return;
+  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},(mode==="multiple"?"복수 선택은 참여자 수 기준으로 집계하여 합계가 100%를 넘을 수 있어요. ":mode==="ranked"?(rankCount===3?"1순위 5점 · 2순위 3점 · 3순위 1점":"1순위 5점 · 2순위 3점")+"을 합산한 최종 결과예요. 동점은 같은 순위로 표시해요. ":"")+(p.anonymous===false?"실명 투표 내역은 위원들에게 공개돼요.":"개별 위원의 선택 내용은 공개하지 않아요.")),named,committeePollComments(p),btn("닫기",closeModal)),true);return;
  }
  const controls=[];
  let selection;
  if(mode==="ranked"){
   const noOption=[["","선택해 주세요"],...opts.map(o=>[String(o.option_no),o.label])];
-  const first=select(noOption,mine[0]!=null?String(mine[0]):"",{required:true}),second=select(noOption,mine[1]!=null?String(mine[1]):"",{required:true});
+  controls.push(...Array.from({length:rankCount},(_,i)=>select(noOption,mine[i]!=null?String(mine[i]):"",{required:true})));
   const gallery=el("div",{class:"poll-rank-gallery"},...opts.map(o=>el("div",{class:"poll-rank-option"},pollOptionPhoto(o),el("strong",{},o.label))));
-  selection=el("div",{class:"form"},gallery,field("1순위",first),field("2순위",second));
-  controls.push(first,second);
+  selection=el("div",{class:"form"},gallery,...controls.map((control,i)=>field((i+1)+"순위",control)));
  }else{
   const choices=opts.map(o=>({o,control:input(mode==="multiple"?"checkbox":"radio",String(o.option_no),{name:"committee-poll-choice",required:mode==="single",checked:mine.includes(o.option_no)})}));
   controls.push(...choices.map(x=>x.control));
+  if(mode==="multiple"&&multiMax){
+   const syncLimit=()=>{const count=controls.filter(c=>c.checked).length;for(const c of controls)c.disabled=!c.checked&&count>=multiMax;};
+   for(const c of controls)c.addEventListener("change",syncLimit);syncLimit();
+  }
   selection=el("div",{class:"poll-options"},...choices.map(({o,control})=>el("label",{class:"poll-choice"},control,el("span",{class:"poll-choice-content"},pollOptionPhoto(o),el("strong",{},o.label)))));
  }
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},mine.length?"선택 변경":"투표하기");
@@ -1209,10 +1220,12 @@ async function committeePollDetails(id){
   try{
    const selected=mode==="ranked"?controls.map(c=>Number(c.value)):controls.filter(c=>c.checked).map(c=>Number(c.value));
    if(!selected.length||selected.some(n=>!n))throw Error("선택지를 골라 주세요.");
-   if(new Set(selected).size!==selected.length)throw Error("1순위와 2순위는 서로 다르게 선택해 주세요.");
+   if(mode==="ranked"&&selected.length!==rankCount)throw Error(rankCount+"순위까지 모두 선택해 주세요.");
+   if(mode==="multiple"&&multiMax&&selected.length>multiMax)throw Error("최대 "+multiMax+"개까지 선택할 수 있어요.");
+   if(new Set(selected).size!==selected.length)throw Error("각 순위는 서로 다른 선택지로 골라 주세요.");
    await internalRpc("portal_committee_poll_vote_v2",{p_id:p.id,p_choices:selected});closeModal();render();await committeePollDetails(p.id);toast("투표를 저장했어요.");
   }catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
- }},mine.length?el("p",{class:"meta"},"이미 참여했어요. 마감 전에는 선택을 바꿀 수 있어요."):el("p",{class:"meta"},mode==="ranked"?"서로 다른 1순위와 2순위를 선택해 주세요.":mode==="multiple"?"원하는 선택지를 하나 이상 골라 주세요.":"한 가지 선택지를 골라 주세요."),selection,err,save,el("p",{class:"meta"},"선택지별 득표 결과는 마감 후 공개돼요."));
+ }},mine.length?el("p",{class:"meta"},"이미 참여했어요. 마감 전에는 선택을 바꿀 수 있어요."):el("p",{class:"meta"},mode==="ranked"?"서로 다른 선택지로 1~"+rankCount+"순위를 선택해 주세요.":mode==="multiple"?(multiMax?"최대 "+multiMax+"개까지 선택할 수 있어요.":"원하는 선택지를 하나 이상 골라 주세요."):"한 가지 선택지를 골라 주세요."),selection,err,save,el("p",{class:"meta"},"선택지별 득표 결과는 마감 후 공개돼요."));
  dialog("투표 참여",el("div",{class:"form"},intro,form,committeePollComments(p),p.can_manage&&seesAllTeams()?btn("투표 조기 마감",()=>committeePollCloseForm(p),"btn danger"):null,btn("닫기",closeModal)),true);
 }
 function committeePollCloseForm(p){
