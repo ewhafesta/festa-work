@@ -412,7 +412,69 @@ async function signout(){await run(async()=>{
  }
  let {error}=await db.auth.signOut({scope:"local"});if(error)throw error;if(notificationChannel){await db.removeChannel(notificationChannel);notificationChannel=null;}
  notifications=[];pendingRecordHandled=false;roomDay=null;roomOverview=null;roomBoardTab="pending";roomBoardPage=1;cnProjects=[];cnAudience="all";cnStage="all";cnQuery="";cnPage=1;cnGeneralPage=1;noticeRows=[];attRows=[];attSummaryRows=[];attSummaryQuery="";attSummaryTeam="";leadAssigneeFilter="";noticeTab="all";attTab="team";noticePageNo=1;attPageNo=1;committeePollTab="open";committeePollPageNo=1;taskMode="team";me=null;records=[];members=[];teams=[];page="home";closeModal();login();});}
-async function refresh(){await run(async()=>{await session();toast("최신 내용을 불러왔어요.");});}
+// Pull-to-refresh: only at the top of a signed-in screen, never inside dialogs.
+let refreshInFlight=null;
+function refresh(){
+ if(refreshInFlight)return refreshInFlight;
+ refreshInFlight=run(async()=>{await session();if(me)toast("최신 내용을 불러왔어요.");}).finally(()=>{refreshInFlight=null;});
+ return refreshInFlight;
+}
+function installPullToRefresh(){
+ const threshold=76;
+ let gesture=null,busy=false,indicator=null,indicatorText=null;
+ const atTop=()=>Math.max(window.scrollY||0,document.scrollingElement?.scrollTop||0)<=1;
+ function allowed(e){
+  if(!me||modal.open||busy||refreshInFlight||e.touches.length!==1||!atTop())return false;
+  let node=e.target instanceof Element?e.target:null;
+  if(node?.closest("input,textarea,select,[contenteditable=true],#modal,video,audio"))return false;
+  // Do not hijack scroll gestures in nested lists, maps, or rich text editors.
+  for(let p=node;p&&p!==document.body&&p!==document.documentElement;p=p.parentElement){
+   const style=getComputedStyle(p);
+   if((/auto|scroll/.test(style.overflowY)&&p.scrollHeight>p.clientHeight+2)||
+      (/auto|scroll/.test(style.overflowX)&&p.scrollWidth>p.clientWidth+2))return false;
+  }
+  return true;
+ }
+ function show(text,loading=false){
+  if(!indicator){
+   indicatorText=el("span",{},"");
+   indicator=el("div",{class:"efwork-pull-indicator",role:"status","aria-live":"polite"},icon("refresh"),indicatorText);
+   document.body.append(indicator);
+  }
+  indicator.hidden=false;indicator.classList.toggle("is-refreshing",loading);
+  if(indicatorText.textContent!==text)indicatorText.textContent=text;
+ }
+ function hide(){if(indicator){indicator.hidden=true;indicator.classList.remove("is-refreshing");}}
+ function cancel(){gesture=null;if(!busy)hide();}
+ document.addEventListener("touchstart",e=>{
+  if(!allowed(e)){cancel();return;}
+  const t=e.touches[0];gesture={x:t.clientX,y:t.clientY,distance:0,claimed:false};
+ },{passive:true});
+ document.addEventListener("touchmove",e=>{
+  if(!gesture)return;
+  if(e.touches.length!==1||!me||modal.open||!atTop()){cancel();return;}
+  const t=e.touches[0],dy=t.clientY-gesture.y,dx=Math.abs(t.clientX-gesture.x);
+  if(!gesture.claimed){
+   if(dy< -5||(dx>12&&dx>Math.max(0,dy))){cancel();return;}
+   if(dy<12||dy<dx*1.3)return;
+   if(!e.cancelable){cancel();return;}
+   gesture.claimed=true;
+  }
+  if(e.cancelable)e.preventDefault();
+  gesture.distance=Math.max(0,dy);
+  show(gesture.distance>=threshold?"놓아서 새로고침":"당겨서 새로고침");
+ },{passive:false});
+ document.addEventListener("touchend",e=>{
+  if(!gesture)return;
+  const claimed=gesture.claimed,trigger=claimed&&gesture.distance>=threshold&&!busy&&me&&!modal.open&&atTop();
+  gesture=null;
+  if(claimed&&e.cancelable)e.preventDefault();
+  if(!trigger){hide();return;}
+  busy=true;show("새로고침 중…",true);
+  Promise.resolve(refresh()).finally(()=>{busy=false;hide();});
+ },{passive:false});
+ document.addEventListener("touchcancel",cancel,{passive:true});
+}
 function go(p){
  page=p;filterTeam="";filterStatus="";
  if(p==="calendar"){if(!canViewScope(calendarScope))calendarScope="all";history.replaceState(null,"", "#calendar/"+calendarScope);}
@@ -1003,8 +1065,8 @@ function committeePollBanner(){
 function committeePollCard(p){
  const open=committeePollIsOpen(p),voted=p.my_option!=null;
  return el("button",{type:"button",class:"internal-notice-item poll-card",onclick:()=>run(()=>committeePollDetails(p.id))},
-  el("div",{class:"internal-title-row"},el("div",{class:"row"},el("span",{class:"pill "+(open?"doing":"cancelled")},open?"진행 중":"마감"),voted?el("span",{class:"pill done"},"참여 완료"):null),el("span",{class:"meta"},Number(p.participants||0)+"명 참여")),
-  el("strong",{},p.title),el("span",{class:"meta"},(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
+  el("div",{class:"internal-title-row"},el("div",{class:"row"},el("span",{class:"pill "+(open?"doing":"cancelled")},open?"진행 중":"마감"),voted?el("span",{class:"pill done"},"참여 완료"):null),el("span",{class:"meta"},Number(p.participants||0)+"명 참여 · 의견 "+Number(p.comment_count||0))),
+  el("strong",{},p.title),el("span",{class:"meta"},pollIdentity(p)+" · "+pollModes[pollMode(p)]+" · "+(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
 }
 function committeePollPage(main){
  header(main,"투표함","위원회 안건에 투표하고 마감된 결과를 확인하세요.",seesAllTeams()?[btn("+ 투표 만들기",committeePollForm,"btn primary")]:[]);
@@ -1025,58 +1087,133 @@ function committeePollPage(main){
   }catch(e){if(panel.isConnected)panel.replaceChildren(el("p",{class:"error"},errorText(e)),btn("다시 불러오기",()=>render(),"btn small"));}
  });
 }
+const pollModes={single:"단일 선택",multiple:"복수 선택",ranked:"1·2순위"};
+const pollMode=p=>p.vote_mode||"single";
+const pollIdentity=p=>p.anonymous!==false?"익명":"실명";
+const pollMyChoices=p=>Array.isArray(p.my_choices)?p.my_choices:p.my_option!=null?[p.my_option]:[];
+const pollPhoto=src=>typeof src==="string"&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)&&src.length<=280000?src:null;
+function pollOptionPhoto(o){const src=pollPhoto(o.image_data);return src?el("img",{class:"poll-option-photo",src,alt:o.label+" 참고 사진",loading:"lazy"}):null;}
+async function pollPreparePhoto(file){
+ if(!file||!["image/jpeg","image/png","image/webp","image/gif","image/heic","image/heif"].includes(file.type))throw Error("JPG, PNG, WebP 등 사진 파일을 선택해 주세요.");
+ if(file.size>10*1024*1024)throw Error("원본 사진은 10MB 이하로 선택해 주세요.");
+ const url=URL.createObjectURL(file);
+ try{
+  const img=new Image();
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("사진을 열 수 없어요. JPG 또는 PNG 파일로 다시 선택해 주세요."));img.src=url;});
+  if(!img.naturalWidth||!img.naturalHeight)throw Error("사진을 열 수 없어요.");
+  const canvas=document.createElement("canvas"),g=canvas.getContext("2d");
+  let scale=Math.min(1,960/Math.max(img.naturalWidth,img.naturalHeight));
+  for(let i=0;i<7;i++){
+   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   g.fillStyle="#fff";g.fillRect(0,0,canvas.width,canvas.height);g.drawImage(img,0,0,canvas.width,canvas.height);
+   for(const q of [.86,.74,.62,.50]){const data=canvas.toDataURL("image/jpeg",q);if(pollPhoto(data))return data;}
+   scale*=.75;
+  }
+  throw Error("사진을 압축하지 못했어요. 더 작은 사진을 선택해 주세요.");
+ }finally{URL.revokeObjectURL(url);}
+}
 function committeePollForm(){
  if(!seesAllTeams())return;
  const title=input("text","",{required:true,maxLength:180,placeholder:"예: 대동제 의상 색상 투표"});
  const desc=el("textarea",{maxLength:5000,rows:3,placeholder:"선택 기준이나 참고할 내용을 작성해 주세요."});
  const deadline=input("datetime-local",localInput(new Date(Date.now()+86400000)),{required:true});
+ const identity=select([["anonymous","익명 · 선택과 댓글 이름 비공개"],["named","실명 · 이름과 선택 내역 공개"]],"anonymous");
+ const mode=select(Object.entries(pollModes),"single");
  const options=el("div",{class:"form"}),entries=[];
  const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"투표 등록");
  const add=btn("+ 선택지 추가",()=>addOption(),"btn small");
- function update(){entries.forEach((entry,i)=>{entry.label.textContent="선택지 "+(i+1);entry.remove.disabled=entries.length<=2;entry.control.setAttribute("aria-label","선택지 "+(i+1));});add.disabled=entries.length>=10;}
+ const modeHint=el("p",{class:"meta"});
+ const explain=()=>{modeHint.textContent=mode.value==="ranked"?"1순위와 2순위를 서로 다른 선택지로 선택해요. 마감 후 순위별 득표수가 표시돼요.":mode.value==="multiple"?"한 가지 이상, 원하는 만큼 선택할 수 있어요.":"한 가지 선택지만 선택할 수 있어요.";};
+ mode.addEventListener("change",explain);explain();
+ function update(){entries.forEach((entry,i)=>{entry.label.textContent="선택지 "+(i+1);entry.remove.disabled=entries.length<=2;entry.control.setAttribute("aria-label","선택지 "+(i+1));entry.file.setAttribute("aria-label","선택지 "+(i+1)+" 사진");});add.disabled=entries.length>=10;save.disabled=entries.some(x=>x.pending);}
  function addOption(){
   if(entries.length>=10)return;
-  const control=input("text","",{required:true,maxLength:200,placeholder:"선택지를 입력하세요."}),label=el("span"),remove=btn("삭제",()=>{if(entries.length<=2)return;entries.splice(entries.indexOf(entry),1);entry.row.remove();update();},"btn small");
-  const row=el("div",{class:"poll-editor-row"},el("label",{class:"field"},label,control),remove),entry={row,control,label,remove};entries.push(entry);options.append(row);update();
+  const control=input("text","",{required:true,maxLength:200,placeholder:"선택지를 입력하세요."}),label=el("span"),file=input("file","",{accept:"image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif",class:"poll-photo-input"}),preview=el("div",{class:"poll-photo-preview"}),photoError=el("p",{class:"error",role:"alert"});
+  const remove=btn("선택지 삭제",()=>{if(entries.length<=2)return;entries.splice(entries.indexOf(entry),1);entry.row.remove();update();},"btn small");
+  const clear=btn("사진 삭제",()=>{entry.token++;entry.pending=false;entry.image=null;file.value="";preview.replaceChildren();photoError.textContent="";update();},"btn small");
+  const showPhoto=()=>{preview.replaceChildren(entry.image?el("img",{src:entry.image,alt:"선택지 사진 미리보기"}):null,entry.image?clear:null);};
+  const row=el("div",{class:"poll-editor-option"},el("div",{class:"poll-editor-row"},el("label",{class:"field"},label,control),remove),el("label",{class:"field poll-photo-field"},el("span",{},"사진 첨부 · 선택 사항"),file),preview,photoError);
+  const entry={row,control,label,remove,file,image:null,pending:false,token:0};
+  file.addEventListener("change",async()=>{
+   const selected=file.files?.[0];if(!selected)return;
+   const token=++entry.token;entry.pending=true;photoError.textContent="사진을 준비하고 있어요.";update();
+   try{const image=await pollPreparePhoto(selected);if(entry.token!==token)return;entry.image=image;photoError.textContent="";showPhoto();}
+   catch(e){if(entry.token!==token)return;file.value="";photoError.textContent=errorText(e);}
+   finally{if(entry.token===token){entry.pending=false;update();}}
+  });
+  entries.push(entry);options.append(row);update();
  }
  addOption();addOption();
  dialog("새 투표 만들기",el("form",{class:"form",onsubmit:async e=>{
-  e.preventDefault();err.textContent="";save.disabled=true;
+  e.preventDefault();err.textContent="";if(entries.some(x=>x.pending))return;save.disabled=true;
   try{
    const labels=entries.map(x=>x.control.value.trim());
    if(labels.length<2||labels.some(x=>!x)||new Set(labels.map(x=>x.toLowerCase())).size!==labels.length)throw Error("서로 다른 선택지를 2개 이상 입력해 주세요.");
    if(!title.value.trim())throw Error("투표 제목을 입력해 주세요.");
    const end=iso(deadline.value);if(!end||Date.parse(end)<=Date.now())throw Error("마감 일시는 현재보다 이후여야 해요.");
-   const id=await internalRpc("portal_committee_poll_create",{p_title:title.value.trim(),p_description:desc.value.trim(),p_options:labels,p_closes_at:end});
+   const id=await internalRpc("portal_committee_poll_create_v2",{p_title:title.value.trim(),p_description:desc.value.trim(),p_options:labels,p_closes_at:end,p_mode:mode.value,p_anonymous:identity.value==="anonymous",p_images:entries.map(x=>x.image)});
    committeePollTab="open";committeePollPageNo=1;closeModal();render();toast("투표를 등록했어요.");await committeePollDetails(id);
-  }catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
- }},el("p",{class:"meta"},"전체 활성 위원이 참여해요. 1인 1표이며 마감 전 변경할 수 있어요. 선택지별 결과는 마감 후 공개돼요."),
- field("투표 제목",title),field("설명 · 선택 사항",desc),field("마감 일시 · 한국 시간",deadline),el("strong",{},"선택지 · 2~10개"),options,add,err,save,btn("취소",closeModal)),true);
+  }catch(ex){err.textContent=errorText(ex);}finally{update();}
+ }},el("p",{class:"meta"},"전체 활성 위원이 참여하고, 마감 전 선택을 변경할 수 있어요. 투표 방식과 익명 여부는 등록 후 변경할 수 없어요."),
+ field("투표 제목",title),field("설명 · 선택 사항",desc),field("마감 일시 · 한국 시간",deadline),field("익명 / 실명",identity),
+ el("p",{class:"meta"},"익명 투표는 위원에게 개별 투표와 댓글 작성자 이름을 공개하지 않아요. 실명은 댓글 이름과 마감 후 투표 내역이 공개돼요."),
+ field("선택 방식",mode),modeHint,el("strong",{},"선택지 · 2~10개"),el("p",{class:"meta"},"선택지마다 사진 한 장을 첨부할 수 있어요. 원본 10MB 이하, 자동 압축."),options,add,err,save,btn("취소",closeModal)),true);
+}
+function committeePollComments(p){
+ const comments=p.comments||[],mine=pollMyChoices(p),list=el("div",{class:"poll-comments-list"});
+ const section=el("section",{class:"poll-comments"},el("h3",{},"의견 · "+comments.length),el("p",{class:"meta"},pollIdentity(p)+" 댓글 · 투표 참여 후 의견을 남길 수 있어요."),list);
+ for(const c of comments){
+  const remove=c.mine?btn("삭제",()=>dialog("내 의견 삭제",el("div",{class:"form"},el("p",{},"이 의견을 삭제할까요?"),btn("삭제",()=>run(async()=>{await internalRpc("portal_committee_poll_delete_comment",{p_id:c.id});await committeePollDetails(p.id);}),"btn danger"),btn("돌아가기",()=>run(()=>committeePollDetails(p.id)))),true),"btn small"):null;
+  list.append(el("article",{class:"poll-comment"},el("div",{class:"row between"},el("strong",{},c.name+(c.mine?" · 나":"")),remove),el("p",{class:"poll-comment-body"},c.body),el("small",{class:"meta"},committeePollDate(c.created_at))));
+ }
+ if(!comments.length)list.append(el("p",{class:"empty"},"아직 등록된 의견이 없어요."));
+ if(mine.length){
+  const body=el("textarea",{rows:3,maxLength:1500,required:true,placeholder:"투표에 대한 의견을 남겨 주세요."}),err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},"의견 등록");
+  section.append(el("form",{class:"form",onsubmit:async e=>{e.preventDefault();err.textContent="";save.disabled=true;try{if(!body.value.trim())throw Error("의견을 입력해 주세요.");await internalRpc("portal_committee_poll_comment",{p_id:p.id,p_body:body.value.trim()});await committeePollDetails(p.id);toast("의견을 남겼어요.");}catch(e){err.textContent=errorText(e);}finally{save.disabled=false;}}},field("내 의견",body),err,save));
+ }
+ return section;
 }
 async function committeePollDetails(id){
  const p=await internalRpc("portal_committee_poll_detail",{p_id:id});
  if(page!=="polls"||!me||!p)return;
- const open=committeePollIsOpen(p),total=Number(p.participants||0);
+ const open=committeePollIsOpen(p),total=Number(p.participants||0),mode=pollMode(p),mine=pollMyChoices(p),opts=p.options||[];
  const intro=el("div",{class:"form"},el("div",{class:"row between"},el("span",{class:"pill "+(open?"doing":"cancelled")},open?"진행 중":"마감"),el("span",{class:"meta"},total+"명 참여")),
-  el("h3",{},p.title),p.description?el("p",{class:"poll-description"},p.description):null,el("p",{class:"meta"},(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
+  el("h3",{},p.title),el("div",{class:"row"},el("span",{class:"pill"},pollIdentity(p)),el("span",{class:"pill"},pollModes[mode])),p.description?el("p",{class:"poll-description"},p.description):null,el("p",{class:"meta"},(open?"마감 예정 · ":"마감 · ")+committeePollDate(committeePollEnd(p))));
  if(!open){
-  const options=el("div",{class:"poll-options"},...(p.options||[]).map(o=>{
-   const votes=Number(o.votes||0),pct=total?100*votes/total:0,pctLabel=pct.toFixed(1).replace(/\.0$/,"");
-   return el("div",{class:"poll-result"},el("div",{class:"poll-result-label"},el("strong",{},o.label,o.option_no===p.my_option?" · 내 선택":""),el("small",{class:"meta"},votes+"표 · "+pctLabel+"%")),el("div",{class:"poll-result-track","aria-hidden":"true"},el("span",{style:{width:Math.max(0,Math.min(100,pct))+"%"}})));
+  const pct=n=>total?100*n/total:0,bar=n=>el("div",{class:"poll-result-track","aria-hidden":"true"},el("span",{style:{width:Math.max(0,Math.min(100,pct(n)))+"%"}}));
+  const options=el("div",{class:"poll-options"},...opts.map(o=>{
+   const votes=Number(o.votes||0),first=Number(o.first_votes||0),second=Number(o.second_votes||0);
+   const own=mine.includes(o.option_no)?mode==="ranked"?" · 내 "+(mine.indexOf(o.option_no)+1)+"순위":" · 내 선택":"";
+   return el("div",{class:"poll-result"},pollOptionPhoto(o),el("div",{class:"poll-result-label"},el("strong",{},o.label,own),mode!=="ranked"?el("small",{class:"meta"},votes+"표 · "+pct(votes).toFixed(1).replace(/\.0$/,"")+"%"):null),
+    mode==="ranked"?el("div",{class:"poll-ranked-tally"},el("small",{},"1순위 "+first+"표"),bar(first),el("small",{},"2순위 "+second+"표"),bar(second)):bar(votes));
   }));
-  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},"개별 위원의 투표 내용은 공개하지 않아요."),btn("닫기",closeModal)),true);return;
+  const named=p.anonymous===false?el("details",{class:"poll-named-results"},el("summary",{},"실명 투표 내역 ("+total+"명)"),...(p.named_ballots||[]).map(b=>el("div",{class:"poll-named-ballot"},el("strong",{},b.name),el("span",{},(b.choices||[]).map((n,i)=>(mode==="ranked"?(i+1)+"순위: ":"")+(opts.find(o=>o.option_no===n)?.label||"선택지")).join(" · "))))):null;
+  dialog("투표 결과",el("div",{class:"form"},intro,options,el("p",{class:"meta"},(mode==="multiple"?"복수 선택은 참여자 수 기준으로 집계하여 합계가 100%를 넘을 수 있어요. ":mode==="ranked"?"순위별로 별도 집계해요. ":"")+(p.anonymous===false?"실명 투표 내역은 위원들에게 공개돼요.":"개별 위원의 선택 내용은 공개하지 않아요.")),named,committeePollComments(p),btn("닫기",closeModal)),true);return;
  }
- const choices=(p.options||[]).map(o=>({o,radio:input("radio",String(o.option_no),{name:"committee-poll-choice",required:true,checked:o.option_no===p.my_option})}));
- const optionList=el("div",{class:"poll-options"},...choices.map(({o,radio})=>el("label",{class:"poll-choice"},radio,el("span",{},o.label))));
- const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},p.my_option==null?"투표하기":"선택 변경");
+ const controls=[];
+ let selection;
+ if(mode==="ranked"){
+  const noOption=[["","선택해 주세요"],...opts.map(o=>[String(o.option_no),o.label])];
+  const first=select(noOption,mine[0]!=null?String(mine[0]):"",{required:true}),second=select(noOption,mine[1]!=null?String(mine[1]):"",{required:true});
+  const gallery=el("div",{class:"poll-rank-gallery"},...opts.map(o=>el("div",{class:"poll-rank-option"},pollOptionPhoto(o),el("strong",{},o.label))));
+  selection=el("div",{class:"form"},gallery,field("1순위",first),field("2순위",second));
+  controls.push(first,second);
+ }else{
+  const choices=opts.map(o=>({o,control:input(mode==="multiple"?"checkbox":"radio",String(o.option_no),{name:"committee-poll-choice",required:mode==="single",checked:mine.includes(o.option_no)})}));
+  controls.push(...choices.map(x=>x.control));
+  selection=el("div",{class:"poll-options"},...choices.map(({o,control})=>el("label",{class:"poll-choice"},control,el("span",{class:"poll-choice-content"},pollOptionPhoto(o),el("strong",{},o.label)))));
+ }
+ const err=el("p",{class:"error",role:"alert"}),save=el("button",{type:"submit",class:"btn primary"},mine.length?"선택 변경":"투표하기");
  const form=el("form",{class:"form",onsubmit:async e=>{
   e.preventDefault();err.textContent="";save.disabled=true;
   try{
-   const selected=choices.find(c=>c.radio.checked);if(!selected)throw Error("선택지를 골라 주세요.");
-   await internalRpc("portal_committee_poll_vote",{p_id:p.id,p_option:selected.o.option_no});closeModal();render();await committeePollDetails(p.id);toast("투표를 저장했어요.");
+   const selected=mode==="ranked"?controls.map(c=>Number(c.value)):controls.filter(c=>c.checked).map(c=>Number(c.value));
+   if(!selected.length||selected.some(n=>!n))throw Error("선택지를 골라 주세요.");
+   if(new Set(selected).size!==selected.length)throw Error("1순위와 2순위는 서로 다르게 선택해 주세요.");
+   await internalRpc("portal_committee_poll_vote_v2",{p_id:p.id,p_choices:selected});closeModal();render();await committeePollDetails(p.id);toast("투표를 저장했어요.");
   }catch(ex){err.textContent=errorText(ex);}finally{save.disabled=false;}
- }},intro,p.my_option!=null?el("p",{class:"meta"},"이미 참여했어요. 마감 전에는 선택을 바꿀 수 있어요."):el("p",{class:"meta"},"한 가지 선택지를 골라 주세요."),optionList,err,save,el("p",{class:"meta"},"선택지별 득표 결과는 마감 후 공개돼요."),p.can_manage&&seesAllTeams()?btn("투표 조기 마감",()=>committeePollCloseForm(p),"btn danger"):null,btn("닫기",closeModal));
- dialog("투표 참여",form,true);
+ }},mine.length?el("p",{class:"meta"},"이미 참여했어요. 마감 전에는 선택을 바꿀 수 있어요."):el("p",{class:"meta"},mode==="ranked"?"서로 다른 1순위와 2순위를 선택해 주세요.":mode==="multiple"?"원하는 선택지를 하나 이상 골라 주세요.":"한 가지 선택지를 골라 주세요."),selection,err,save,el("p",{class:"meta"},"선택지별 득표 결과는 마감 후 공개돼요."));
+ dialog("투표 참여",el("div",{class:"form"},intro,form,committeePollComments(p),p.can_manage&&seesAllTeams()?btn("투표 조기 마감",()=>committeePollCloseForm(p),"btn danger"):null,btn("닫기",closeModal)),true);
 }
 function committeePollCloseForm(p){
  if(!seesAllTeams()||!p.can_manage||!p.open)return;
@@ -2738,9 +2875,76 @@ function matchesCalendar(r,scope){
  if(r.kind==="meeting"&&scope!=="all"&&scope!=="leaders"&&(r.meeting_team_ids||[]).some(id=>id===scope||teams.find(t=>t.id===scope)?.parent_id===id||(scope==="promotion"&&promotionParts.some(([part])=>part===id))))return true;
  return rs===scope||(scope==="promotion"&&promotionParts.some(([id])=>id===rs));
 }
+// All dates are Seoul civil days. An end exactly at 00:00 is exclusive.
+function calendarRecordRange(r){
+ const start=Date.parse(r.start_at||"");
+ if(Number.isFinite(start)){
+  const end=Date.parse(r.end_at||"");
+  return {first:seoulDay(new Date(start)),last:seoulDay(new Date(Number.isFinite(end)&&end>start?end-1:start))};
+ }
+ if(typeof r.due_on==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(r.due_on))return {first:r.due_on,last:r.due_on};
+ return null;
+}
 function calendarRecordOnDay(r,key){
- if(r.kind==="room")return Date.parse(r.start_at)<dayStart(key)+86400000&&Date.parse(r.end_at)>dayStart(key);
- return (r.start_at&&seoulDay(new Date(r.start_at))===key)||(!r.start_at&&r.due_on===key);
+ const range=calendarRecordRange(r);return !!range&&range.first<=key&&range.last>=key;
+}
+function calendarWeekSegments(ranges,weekStart,monthFirst,monthLast){
+ const weekEnd=addDays(weekStart,6),visibleFirst=weekStart>monthFirst?weekStart:monthFirst,visibleLast=weekEnd<monthLast?weekEnd:monthLast;
+ if(visibleFirst>visibleLast)return [];
+ const offset=key=>Math.round((dayStart(key)-dayStart(weekStart))/86400000);
+ const spans=ranges.filter(x=>x.first<=visibleLast&&x.last>=visibleFirst).map(x=>{
+  const segmentFirst=x.first>visibleFirst?x.first:visibleFirst,segmentLast=x.last<visibleLast?x.last:visibleLast;
+  return {...x,startCol:offset(segmentFirst),endCol:offset(segmentLast),before:x.first<segmentFirst,after:x.last>segmentLast};
+ }).sort((a,b)=>a.startCol-b.startCol||a.first.localeCompare(b.first)||b.endCol-a.endCol||String(a.r.start_at||"").localeCompare(String(b.r.start_at||""))||String(a.r.id).localeCompare(String(b.r.id)));
+ const laneEnds=[];
+ for(const span of spans){
+  let lane=laneEnds.findIndex(end=>end<span.startCol);
+  if(lane<0)lane=laneEnds.length;
+  laneEnds[lane]=span.endCol;span.lane=lane;
+ }
+ return spans;
+}
+function calendarAgendaTime(r,key){
+ const range=calendarRecordRange(r),start=Date.parse(r.start_at||""),end=Date.parse(r.end_at||"");
+ if(!Number.isFinite(start)||!range)return r.due_on?"마감":"종일";
+ if(!Number.isFinite(end)||end<=start)return timeLabel(r.start_at);
+ const endDay=seoulDay(new Date(end)),endLabel=endDay>range.last?"24:00":timeLabel(r.end_at);
+ if(range.first===range.last)return timeLabel(r.start_at)+"–"+endLabel;
+ if(key===range.first)return "시작 "+timeLabel(r.start_at);
+ if(key===range.last)return "종료 "+endLabel;
+ return "종일";
+}
+function calendarRangeMonth(ranges,monthFirst,monthLast,firstWeekday,weekCount,mobile=false){
+ const monthGrid=el("div",{class:"range-month "+(mobile?"range-month-mobile":"range-month-desktop"),"aria-label":mobile?"모바일 월간 캘린더":"월간 캘린더"},
+  el("div",{class:"range-weekdays"},...["일","월","화","수","목","금","토"].map(d=>el("span",{},d))));
+ const now=today(),canCreate=canManageCalendar();
+ for(let row=0;row<weekCount;row++){
+  const weekStart=addDays(monthFirst,row*7-firstWeekday);
+  const spans=calendarWeekSegments(ranges,weekStart,monthFirst,monthLast);
+  const lanes=spans.reduce((n,x)=>Math.max(n,x.lane+1),0);
+  const week=el("div",{class:"range-week",style:{gridTemplateRows:(mobile?"29px":"32px")+(lanes?" repeat("+lanes+","+(mobile?"19px":"24px")+")":"")+" minmax(4px,1fr)"}});
+  for(let i=0;i<7;i++){
+   const key=addDays(weekStart,i),off=key<monthFirst||key>monthLast,selected=mobile&&key===selectedCalendarDay;
+   week.append(el("div",{class:"range-cell"+(off?" off":"")+(key===now&&!off?" today-cell":"")+(selected&&!off?" selected-cell":"")+(i===6?" last-col":""),style:{gridColumn:String(i+1),gridRow:"1 / -1"},"aria-hidden":"true"}));
+   if(off)continue;
+   const count=ranges.filter(x=>x.first<=key&&x.last>=key).length;
+   const date=el("button",{type:"button",class:"range-date"+(key===now?" date-today":"")+(selected?" date-chosen":""),style:{gridColumn:String(i+1),gridRow:"1"},
+    "aria-label":dayLabel(key)+" 일정 "+count+"개"+(!mobile&&canCreate?" · 일정 등록":""),"aria-pressed":mobile?String(selected):null,
+    title:!mobile&&canCreate?"이 날짜에 일정 등록":dayLabel(key),onclick:()=>{if(mobile){selectedCalendarDay=key;render();}else if(canCreate)editForm(null,"schedule",key);}},
+    Number(key.slice(-2)),mobile&&count?el("i",{class:"range-dot","aria-hidden":"true"}):null);
+   week.append(date);
+  }
+  for(const x of spans){
+   const r=x.r,rawColor=r.calendar_color||calendarColor(recordScope(r)),color=/^#[0-9a-fA-F]{6}$/.test(rawColor)?rawColor:"#347454";
+   const fullLabel=r.title+" · "+calendarStatus(r.status)+" · "+(x.first===x.last?dayLabel(x.first):dayLabel(x.first)+" ~ "+dayLabel(x.last));
+   const event=el("button",{type:"button",class:"range-event"+(x.before?" continues-before":"")+(x.after?" continues-after":"")+(r.status==="cancelled"?" is-cancelled":""),
+    style:{gridColumn:(x.startCol+1)+" / "+(x.endCol+2),gridRow:String(x.lane+2),backgroundColor:color+"30"},title:fullLabel,"aria-label":fullLabel,onclick:()=>run(()=>details(r))},
+    el("span",{class:"range-event-title"},r.title),el("span",{class:"range-event-status"},"· "+calendarStatus(r.status)));
+   event.style.setProperty("--range-color",color);week.append(event);
+  }
+  monthGrid.append(week);
+ }
+ return monthGrid;
 }
 function calendar(main){
  const y=month.getFullYear(),m=month.getMonth();
@@ -2756,36 +2960,18 @@ function calendar(main){
  main.append(el("p",{class:"meta calendar-caption"},calendarScope==="overview"?"모든 팀의 일정을 표시해요.":scopeLabel(calendarScope)+" 캘린더 · 이 캘린더에 등록된 일정만 표시해요."));
  const shift=n=>{month=new Date(y,m+n,1);selectedCalendarDay=null;render();};
  main.append(el("div",{class:"row between sectionhead"},el("h2",{},y+"년 "+(m+1)+"월"),el("div",{class:"actions"},btn("‹",()=>shift(-1)),btn("오늘",()=>{month=new Date();selectedCalendarDay=today();render();}),btn("›",()=>shift(1)))));
- const grid=el("div",{class:"calendar calendar-desktop"},...["일","월","화","수","목","금","토"].map(d=>el("div",{class:"weekday"},d)));
- const first=new Date(y,m,1).getDay(),count=new Date(y,m+1,0).getDate(),cells=Math.ceil((first+count)/7)*7;
- for(let i=0;i<cells;i++){
-  let d=i-first+1;if(d<1||d>count){grid.append(el("div",{class:"day off"}));continue;}
-  const key=y+"-"+String(m+1).padStart(2,"0")+"-"+String(d).padStart(2,"0");
-  const day=el("div",{class:"day"},el("button",{type:"button",class:"daynum "+(key===today()?"today":""),title:canManageCalendar()?"이 날짜에 일정 등록":key,onclick:()=>{if(canManageCalendar())editForm(null,"schedule",key);}},d));
-  for(const r of records.filter(r=>matchesCalendar(r,calendarScope)&&calendarRecordOnDay(r,key)).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""))){
-   const color=r.calendar_color||calendarColor(recordScope(r));
-   const event=btn(r.title+" · "+calendarStatus(r.status),()=>run(()=>details(r)),"event "+r.kind+(r.status==="cancelled"?" event-cancelled":""));
-   Object.assign(event.style,{backgroundColor:color+"22",borderLeft:"3px solid "+color,color:"#25362f"});
-   event.title=r.title+" · "+calendarStatus(r);day.append(event);
-  }grid.append(day);
- }
- main.append(grid);
- const prefix=y+"-"+String(m+1).padStart(2,"0")+"-";
- if(!selectedCalendarDay||!selectedCalendarDay.startsWith(prefix))selectedCalendarDay=today().startsWith(prefix)?today():prefix+"01";
- const dayRecords=key=>records.filter(r=>matchesCalendar(r,calendarScope)&&calendarRecordOnDay(r,key)).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
- const compact=el("div",{class:"mobile-month"},...["일","월","화","수","목","금","토"].map(d=>el("span",{class:"mobile-weekday"},d)));
- for(let i=0;i<cells;i++){
-  const d=i-first+1;
-  if(d<1||d>count){compact.append(el("span"));continue;}
-  const key=prefix+String(d).padStart(2,"0"),events=dayRecords(key);
-  compact.append(el("button",{type:"button",class:"mobile-day "+(key===selectedCalendarDay?"chosen ":"")+(key===today()?"is-today":""),"aria-label":dayLabel(key)+" 일정 "+events.length+"개","aria-pressed":String(key===selectedCalendarDay),onclick:()=>{selectedCalendarDay=key;render();}},
-   el("span",{},d),el("i",{class:events.length?"has-events":""})));
- }
- const selected=dayRecords(selectedCalendarDay);
+ const prefix=y+"-"+String(m+1).padStart(2,"0")+"-",firstDay=prefix+"01";
+ const first=new Date(Date.UTC(y,m,1)).getUTCDay(),count=new Date(Date.UTC(y,m+1,0)).getUTCDate(),weekCount=Math.ceil((first+count)/7),lastDay=prefix+String(count).padStart(2,"0");
+ if(!selectedCalendarDay||!selectedCalendarDay.startsWith(prefix))selectedCalendarDay=today().startsWith(prefix)?today():firstDay;
+ const scopeRecords=records.filter(r=>matchesCalendar(r,calendarScope));
+ const ranges=scopeRecords.map(r=>{const range=calendarRecordRange(r);return range?{r,...range}:null;}).filter(Boolean);
+ main.append(calendarRangeMonth(ranges,firstDay,lastDay,first,weekCount,false));
+ const compact=calendarRangeMonth(ranges,firstDay,lastDay,first,weekCount,true);
+ const selected=scopeRecords.filter(r=>calendarRecordOnDay(r,selectedCalendarDay)).sort((a,b)=>(a.start_at||"").localeCompare(b.start_at||""));
  const agenda=el("section",{class:"mobile-calendar-agenda"},el("div",{class:"row between"},el("h3",{},dayLabel(selectedCalendarDay)),
   canManageCalendar()?btn("+ 일정",()=>editForm(null,"schedule",selectedCalendarDay),"btn small"):null),
   ...(selected.length?selected.map(r=>el("button",{type:"button",class:"agenda-entry",onclick:()=>run(()=>details(r))},
-   el("span",{class:"agenda-time"},r.start_at?timeLabel(r.start_at):"종일"),el("strong",{},r.title),el("small",{},calendarStatus(r.status)))):[el("p",{class:"empty"},"이 날짜에 등록된 일정이 없어요.")]));
+   el("span",{class:"agenda-time"},calendarAgendaTime(r,selectedCalendarDay)),el("strong",{},r.title),el("small",{},calendarStatus(r.status)))):[el("p",{class:"empty"},"이 날짜에 등록된 일정이 없어요.")]));
  main.append(el("div",{class:"mobile-calendar"},compact,agenda),el("p",{class:"meta calendar-help"},canManageCalendar()?"날짜를 선택해 일정을 확인하거나 등록하세요.":"일정 등록과 수정은 캘린더 관리 권한이 필요해요."));
  if(seesAllTeams()){
   const teamScopes=[...calendarScopes.filter(([id])=>!["all","leaders"].includes(id)),...promotionParts];
@@ -2811,7 +2997,7 @@ function editForm(r=null,kind="task",day="",leadership=false,quick=false){
  const assignee=select([["","미지정"],...members.filter(m=>memberAvailable(m)).map(m=>[m.id,m.name+" · "+team(m.team_id)+" · "+jobLabel(m.job_title)])],r?.assignee_id||"");
  const leadAssignee=select([["","담당 위원을 선택해 주세요"],...leadershipPeople().map(m=>[m.id,m.name+" · "+jobLabel(m.job_title)+" · "+team(m.team_id)])],r?.assignee_id||me.id,{required:leadTask,disabled:!!r&&!seesAllTeams()&&r.created_by!==me.id});
  const statusOptions=kind==="task"?Object.entries(statuses).filter(([id])=>["todo","doing","cancelled",r?.status].includes(id)):Object.entries(timed?calendarStatuses:statuses);
- const status=select(statusOptions,timed&&r?.status==="review"?"doing":r?.status||"todo",{disabled:kind==="task"&&["review","done"].includes(r?.status)});
+ const status=select(statusOptions,timed&&r?.status==="review"?"doing":r?.status||(kind==="schedule"?"doing":"todo"),{disabled:kind==="task"&&["review","done"].includes(r?.status)});
  const defaultScope=page==="calendar"?(calendarScope==="overview"?"all":calendarScope):(["chair","vice"].includes(me.team_id)?"all":me.team_id);
  const options=scopeOptions();
  if(r?.calendar_scope&&!options.some(([id])=>id===r.calendar_scope))options.push([r.calendar_scope,scopeLabel(r.calendar_scope)]);
@@ -3359,4 +3545,5 @@ function moderate(m,action){
  }},el("p",{},action==="kick"?"업무 접근을 차단할게요. 기존 기록은 보존되며 관리자가 복구할 수 있어요.":action==="restore"?"이 위원의 업무 접근을 다시 허용할게요.":"정지 기간에는 업무 데이터에 접근할 수 없어요."),
  action==="suspend"?field("정지 기간",duration):null,action==="suspend"?custom:null,err,save,btn("계정 수정으로 돌아가기",()=>accountForm(m))));
 }
+installPullToRefresh();
 session().catch(e=>{login("연결을 확인해 주세요. "+errorText(e));});
